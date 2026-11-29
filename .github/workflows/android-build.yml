@@ -26,6 +26,11 @@ jobs:
           git submodule sync --recursive
           git submodule update --init --recursive --depth 1 --jobs 4
           git submodule status --recursive
+          if git submodule status --recursive | grep -qE '^[+-U]'; then
+            echo 'Submodule revisions are incomplete or mismatched' >&2
+            exit 1
+          fi
+          df -h .
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
