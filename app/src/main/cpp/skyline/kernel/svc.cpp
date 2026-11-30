@@ -959,6 +959,8 @@ namespace skyline::kernel::svc {
             // 6.0.0+
             TotalMemoryAvailableWithoutSystemResource = 21,
             TotalMemoryUsageWithoutSystemResource = 22,
+            // 18.0.0+
+            AliasRegionExtraSize = 28,
         };
 
         InfoState info{static_cast<u32>(ctx.w1)};
@@ -1052,6 +1054,12 @@ namespace skyline::kernel::svc {
 
             case InfoState::UserExceptionContextAddr:
                 out = reinterpret_cast<u64>(state.process->tlsExceptionContext);
+                break;
+
+            case InfoState::AliasRegionExtraSize:
+                // This memory manager reserves the complete alias region up front,
+                // so there is no additional alias-region reservation to report.
+                out = 0;
                 break;
 
             default:
