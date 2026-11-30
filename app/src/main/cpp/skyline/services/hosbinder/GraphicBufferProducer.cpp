@@ -393,6 +393,12 @@ namespace skyline::service::hosbinder {
         pendingBufferCount = GetPendingBufferCount();
 
         LOGD("#{} - {}Timestamp: {}, Crop: ({}-{})x({}-{}), Scale Mode: {}, Transform: {} [Sticky: {}], Swap Interval: {}, Is Async: {}", slot, isAutoTimestamp ? "Auto " : "", timestamp, crop.left, crop.right, crop.top, crop.bottom, ToString(scalingMode), ToString(transform), ToString(stickyTransform), swapInterval, async);
+        static bool loggedFirstQueuedFrame{};
+        if (!loggedFirstQueuedFrame) {
+            LOGI("GPU trace: first game frame queued for Android presentation (slot: {})", slot);
+            loggedFirstQueuedFrame = true;
+        }
+        LOGD("GPU trace: game frame queued for Android presentation (slot: {}, timestamp: {})", slot, timestamp);
 
         // We can present with the mutex locked as if the queue ends up waiting for free space then the lock will never be released as the dequeue callback also locks the lock
         lock.unlock();
