@@ -94,6 +94,7 @@ namespace skyline::gpu {
     }
 
     void PresentationEngine::PresentFrame(const PresentableFrame &frame) {
+        LOGI("GPU trace: PresentFrame entered");
         std::unique_lock lock(mutex);
         surfaceCondition.wait(lock, [this]() { return vkSurface.has_value(); });
 
@@ -409,6 +410,7 @@ namespace skyline::gpu {
             surfaceCondition.wait(lock, [this] { return vkSurface.has_value(); });
         }
 
+        LOGI("GPU trace: Present queued, texture={}x{}", texture->texture->dimensions.width, texture->texture->dimensions.height);
         presentQueue.Push(PresentableFrame{
             texture,
             fence,
