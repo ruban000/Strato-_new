@@ -94,7 +94,7 @@ namespace skyline::gpu {
         {
             try {
                 std::scoped_lock lock{gpu.queueMutex};
-                LOGD("GPU trace: Vulkan queue submit begin (wait semaphores: {}, signal semaphores: {})", fullWaitSemaphores.size(), fullSignalSemaphores.size());
+                LOGI("GPU trace: Vulkan queue submission starting (wait semaphores: {}, signal semaphores: {})", fullWaitSemaphores.size(), fullSignalSemaphores.size());
                 gpu.vkQueue.submit(vk::SubmitInfo{
                     .commandBufferCount = 1,
                     .pCommandBuffers = &*commandBuffer,
@@ -109,7 +109,7 @@ namespace skyline::gpu {
                     LOGI("GPU trace: first Vulkan queue submission succeeded");
                     loggedFirstQueueSubmit = true;
                 }
-                LOGD("GPU trace: Vulkan queue submit completed");
+                LOGI("GPU trace: Vulkan queue submission completed");
             } catch (const vk::DeviceLostError &e) {
                 LOGE("GPU trace: Vulkan queue submission failed: device lost");
                 // Wait 5 seconds to give traces etc. time to settle
