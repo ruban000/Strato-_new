@@ -112,6 +112,8 @@ namespace skyline::service::nvdrv::device::nvhost {
                                GetCharacteristics3, ARGS(InOut<u64>, In<u64>, Out<GpuCharacteristics>))
         INLINE_IOCTL_CASE_ARGS(INOUT, SIZE(0x18), MAGIC(CtrlGpuMagic), FUNC(0x6),
                                GetTpcMasks3,        ARGS(In<u32>, Pad<u32, 3>, Out<u32>))
+        INLINE_IOCTL_CASE_ARGS(INOUT, SIZE(0x8), MAGIC(CtrlGpuMagic), FUNC(0x13),
+                               VsmsMapping3,        ARGS(InOut<u64>))
     )
 #include <services/nvdrv/devices/deserialisation/macro_undef.inc>
 // @fmt:on
