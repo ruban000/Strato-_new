@@ -35,7 +35,7 @@ jobs:
         id: submodule-key
         shell: bash
         run: |
-          echo "hash=$(git ls-tree -r HEAD | awk '$1 == "160000" {print $3}' | sort | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "hash=$(git ls-tree -r HEAD | awk '$1 == \"160000\" {print $3}' | sort | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
       - name: Restore Git submodule cache
         uses: actions/cache@v4
@@ -49,6 +49,9 @@ jobs:
 
       - name: Initialize Git submodules
         run: git submodule update --init --recursive
+
+      - name: Backport Eden IAbs64 shader fix
+        run: python3 tools/patch_shader_compiler_iabs64.py
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
