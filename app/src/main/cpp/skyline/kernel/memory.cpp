@@ -418,6 +418,25 @@ namespace skyline::kernel {
         });
     }
 
+    bool MemoryManager::SetRegionPermissionLocked(span<u8> memory) {
+        std::unique_lock lock{mutex};
+
+        bool allowed{true};
+        ForeachChunkInRange(memory, [&](std::pair<u8 *, ChunkDescriptor> &desc) __attribute__((always_inline)) {
+            if (!desc.second.state.permissionLockAllowed || !desc.second.attributes.isPermissionLocked)
+                allowed = allowed && desc.second.state.permissionLockAllowed;
+        });
+
+        if (!allowed)
+            return false;
+
+        ForeachChunkInRange(memory, [&](std::pair<u8 *, ChunkDescriptor> &desc) __attribute__((always_inline)) {
+            desc.second.attributes.isPermissionLocked = true;
+        });
+
+        return true;
+    }
+
     void MemoryManager::SetRegionPermission(span<u8> memory, memory::Permission permission) {
         std::unique_lock lock{mutex};
 
