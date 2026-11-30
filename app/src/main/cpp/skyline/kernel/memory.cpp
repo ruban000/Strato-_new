@@ -423,8 +423,8 @@ namespace skyline::kernel {
 
         bool allowed{true};
         ForeachChunkInRange(memory, [&](std::pair<u8 *, ChunkDescriptor> &desc) __attribute__((always_inline)) {
-            if (!desc.second.state.permissionLockAllowed || !desc.second.attributes.isPermissionLocked)
-                allowed = allowed && desc.second.state.permissionLockAllowed;
+            if (!desc.second.state.permissionLockAllowed)
+                allowed = false;
         });
 
         if (!allowed)
