@@ -91,6 +91,15 @@ namespace skyline::service::nvdrv::device::nvhost {
                             +flags.fenceWait, +flags.fenceIncrement, +flags.hwFormat, +flags.suppressWfi, +flags.incrementWithValue,
                             fence.id, fence.threshold);
 
+        static bool loggedFirstGpfifoSubmit{};
+        if (!loggedFirstGpfifoSubmit) {
+            LOGI("GPU trace: first NvHost SubmitGpfifo received (entries: {}, flags: 0x{:X}, user address: 0x{:X}, input fence: {}:{})",
+                 numEntries, flags.raw, userAddress, fence.id, fence.threshold);
+            loggedFirstGpfifoSubmit = true;
+        }
+        LOGD("GPU trace: NvHost SubmitGpfifo received (entries: {}, flags: 0x{:X}, user address: 0x{:X}, input fence: {}:{})",
+             numEntries, flags.raw, userAddress, fence.id, fence.threshold);
+
         if (numEntries > gpEntries.size())
             throw exception("GpEntry size mismatch!");
 
@@ -176,6 +185,7 @@ namespace skyline::service::nvdrv::device::nvhost {
         }
 
         channelCtx = std::make_unique<soc::gm20b::ChannelContext>(state, asCtx, numEntries);
+        LOGI("GPU trace: NvHost GPFIFO allocated (entries: {}, syncpoint: {})", numEntries, channelSyncpoint);
 
         fence = core.syncpointManager.GetSyncpointFence(channelSyncpoint);
 
