@@ -126,6 +126,7 @@ namespace skyline::gpu {
             .has_broken_spirv_position_input = traits.quirks.brokenSpirvPositionInput,
             .has_broken_spirv_subgroup_mask_vector_extract_dynamic = traits.quirks.brokenSubgroupMaskExtractDynamic,
             .has_broken_spirv_subgroup_shuffle = traits.quirks.brokenSubgroupShuffle,
+            .has_broken_fp32_denorm_flush = traits.quirks.brokenFp32DenormFlush,
             .max_subgroup_size = traits.subgroupSize,
             .has_broken_spirv_vector_access_chain = traits.quirks.brokenSpirvVectorAccessChain,
             .disable_subgroup_shuffle = *state.settings->disableSubgroupShuffle,
