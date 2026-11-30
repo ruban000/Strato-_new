@@ -637,12 +637,14 @@ namespace skyline::service::hosbinder {
     }
 
     void GraphicBufferProducer::OnTransact(TransactionCode code, Parcel &in, Parcel &out) {
+        LOGI("GPU trace: GraphicBufferProducer Binder transaction received (code: {})", static_cast<u32>(code));
         switch (code) {
             case TransactionCode::RequestBuffer: {
                 GraphicBuffer *buffer{};
                 auto result{RequestBuffer(in.Pop<i32>(), buffer)};
                 out.PushOptionalFlattenable(buffer);
                 out.Push(result);
+                LOGI("GPU trace: RequestBuffer Binder reply prepared (buffer supplied: {}, status: {})", buffer != nullptr, static_cast<i32>(result));
                 break;
             }
 
