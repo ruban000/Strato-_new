@@ -99,6 +99,14 @@ namespace skyline::service::hosbinder {
             loggedFirstDequeue = true;
         }
         auto buffer{queue.end()};
+        static bool loggedDequeueState{};
+        if (!loggedDequeueState) {
+            const auto freeCount{std::count_if(queue.begin(), queue.begin() + activeSlotCount, [](const auto &entry) { return entry.state == BufferState::Free; })};
+            const auto dequeuedCount{std::count_if(queue.begin(), queue.begin() + activeSlotCount, [](const auto &entry) { return entry.state == BufferState::Dequeued; })};
+            const auto allocatedCount{std::count_if(queue.begin(), queue.begin() + activeSlotCount, [](const auto &entry) { return entry.graphicBuffer != nullptr; })};
+            LOGI("GPU trace: DequeueBuffer state before wait (active slots: {}, free: {}, dequeued: {}, allocated: {}, queue capacity: {})", activeSlotCount, freeCount, dequeuedCount, allocatedCount, queue.size());
+            loggedDequeueState = true;
+        }
         freeCondition.wait(lock, [&]() {
             size_t dequeuedSlotCount{};
             for (auto it{queue.begin()}; it != std::min(queue.begin() + activeSlotCount, queue.end()); it++) {
@@ -121,24 +129,35 @@ namespace skyline::service::hosbinder {
                 return true;
             }
 
+            static bool loggedDequeueWait{};
+            if (!loggedDequeueWait) {
+                LOGW("GPU trace: DequeueBuffer waiting for a free slot (active slots: {}, queue capacity: {})", activeSlotCount, queue.size());
+                loggedDequeueWait = true;
+            }
             buffer = queue.end();
             return false;
         });
 
-        if (slot == InvalidGraphicBufferSlot) [[unlikely]]
+        LOGI("GPU trace: DequeueBuffer wait completed (slot: {}, active slots: {})", slot, activeSlotCount);
+        if (slot == InvalidGraphicBufferSlot) [[unlikely]] {
+            LOGW("GPU trace: DequeueBuffer failed: all buffer slots are dequeued");
             return AndroidStatus::InvalidOperation;
+        }
 
         width = width ? width : defaultWidth;
         height = height ? height : defaultHeight;
         format = (format != AndroidPixelFormat::None) ? format : defaultFormat;
 
         auto &graphicBuffer{buffer->graphicBuffer};
-        if (!graphicBuffer)
+        if (!graphicBuffer) {
+            LOGW("GPU trace: DequeueBuffer selected slot {} without a preallocated GraphicBuffer", slot);
             // Horizon OS doesn't ever allocate memory for the buffers on the GraphicBufferProducer end
             // All buffers must be preallocated on the client application and attached to an Android buffer using SetPreallocatedBuffer
             return AndroidStatus::NoMemory;
+        }
 
         if (graphicBuffer->format != format || graphicBuffer->width != width || graphicBuffer->height != height || (graphicBuffer->usage & usage) != usage) {
+            LOGW("GPU trace: DequeueBuffer buffer incompatibility: requested {}x{} format {} usage 0x{:X}; slot {} has {}x{} format {} usage 0x{:X}", width, height, ToString(format), usage, slot, graphicBuffer->width, graphicBuffer->height, ToString(graphicBuffer->format), graphicBuffer->usage);
             LOGW("Buffer which has been dequeued isn't compatible with the supplied parameters: Dimensions: {}x{}={}x{}, Format: {}={}, Usage: 0x{:X}=0x{:X}", width, height, graphicBuffer->width, graphicBuffer->height, ToString(format), ToString(graphicBuffer->format), usage, graphicBuffer->usage);
             // Nintendo doesn't deallocate the slot which was picked in here and reallocate it as a compatible buffer
             // This is related to the comment above, Nintendo only allocates buffers on the client side
@@ -146,6 +165,7 @@ namespace skyline::service::hosbinder {
         }
 
         buffer->state = BufferState::Dequeued;
+        LOGI("GPU trace: DequeueBuffer succeeded (slot: {}, buffer: {}x{}, format: {}, usage: 0x{:X})", slot, graphicBuffer->width, graphicBuffer->height, ToString(graphicBuffer->format), graphicBuffer->usage);
         fence = buffer->fence; // We just let the presentation engine return a buffer which is ready to be written into, there is no need for further synchronization
 
         LOGD("#{} - Dimensions: {}x{}, Format: {}, Usage: 0x{:X}, Is Async: {}", slot, width, height, ToString(format), usage, async);
@@ -561,6 +581,11 @@ namespace skyline::service::hosbinder {
 
     AndroidStatus GraphicBufferProducer::SetPreallocatedBuffer(i32 slot, const GraphicBuffer *graphicBuffer) {
         std::scoped_lock lock(mutex);
+        static bool loggedPreallocatedBuffer{};
+        if (!loggedPreallocatedBuffer) {
+            LOGI("GPU trace: first SetPreallocatedBuffer (slot: {}, buffer supplied: {})", slot, graphicBuffer != nullptr);
+            loggedPreallocatedBuffer = true;
+        }
         if (slot < 0 || slot >= MaxSlotCount) [[unlikely]] {
             LOGW("#{} was out of range", slot);
             return AndroidStatus::BadValue;
