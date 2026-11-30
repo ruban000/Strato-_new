@@ -19,6 +19,8 @@ namespace skyline::service::hosbinder {
             throw exception("Transaction on unknown binder object: #{}", binderHandle);
 
         auto code{request.Pop<GraphicBufferProducer::TransactionCode>()};
+        LOGI("GPU trace: HOS Binder TransactParcel received (handle: {}, code: {}, input buffers: {}, output buffers: {})",
+             binderHandle, static_cast<u32>(code), request.inputBuf.size(), request.outputBuf.size());
 
         Parcel in(request.inputBuf.at(0), state, true);
         Parcel out(state);
@@ -27,7 +29,9 @@ namespace skyline::service::hosbinder {
             throw exception("Transacting parcel with non-existant layer");
         layer->OnTransact(code, in, out);
 
-        out.WriteParcel(request.outputBuf.at(0));
+        auto outputBytes{out.WriteParcel(request.outputBuf.at(0))};
+        LOGI("GPU trace: HOS Binder TransactParcel response written (code: {}, input consumed: {}/{}, parcel bytes: {}, output bytes: {})",
+             static_cast<u32>(code), in.dataOffset, in.data.size(), out.data.size(), outputBytes);
         return {};
     }
 
