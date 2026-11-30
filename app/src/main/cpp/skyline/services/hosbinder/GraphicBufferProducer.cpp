@@ -93,6 +93,11 @@ namespace skyline::service::hosbinder {
         slot = InvalidGraphicBufferSlot;
 
         std::unique_lock lock{mutex};
+        static bool loggedFirstDequeue{};
+        if (!loggedFirstDequeue) {
+            LOGI("GPU trace: first Android DequeueBuffer request ({}x{}, format: {}, usage: 0x{:X})", width, height, ToString(format), usage);
+            loggedFirstDequeue = true;
+        }
         auto buffer{queue.end()};
         freeCondition.wait(lock, [&]() {
             size_t dequeuedSlotCount{};
@@ -265,6 +270,11 @@ namespace skyline::service::hosbinder {
         }
 
         std::unique_lock lock(mutex);
+        static bool loggedQueueBufferEntry{};
+        if (!loggedQueueBufferEntry) {
+            LOGI("GPU trace: first Android QueueBuffer request entered (slot: {})", slot);
+            loggedQueueBufferEntry = true;
+        }
         if (slot < 0 || slot >= queue.size()) [[unlikely]] {
             LOGW("#{} was out of range", slot);
             return AndroidStatus::BadValue;
