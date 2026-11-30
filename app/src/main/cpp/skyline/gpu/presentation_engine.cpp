@@ -140,11 +140,18 @@ namespace skyline::gpu {
 
         std::pair<vk::Result, u32> nextImage;
         while (nextImage = vkSwapchain->acquireNextImage(std::numeric_limits<u64>::max(), *acquireSemaphore, {}), nextImage.first != vk::Result::eSuccess) [[unlikely]] {
+            LOGW("GPU trace: vkAcquireNextImageKHR returned {}", vk::to_string(nextImage.first));
             if (nextImage.first == vk::Result::eSuboptimalKHR)
                 surfaceCondition.wait(lock, [this]() { return vkSurface.has_value(); });
             else
                 throw exception("vkAcquireNextImageKHR returned an unhandled result '{}'", vk::to_string(nextImage.first));
         }
+        static bool loggedFirstAcquire{};
+        if (!loggedFirstAcquire) {
+            LOGI("GPU trace: first swapchain image acquired successfully (image index: {})", nextImage.second);
+            loggedFirstAcquire = true;
+        }
+        LOGD("GPU trace: swapchain image acquired (image index: {})", nextImage.second);
 
         auto &nextImageTexture{images.at(nextImage.second)};
         auto &presentSemaphore{presentSemaphores[nextImage.second]};
@@ -206,13 +213,21 @@ namespace skyline::gpu {
 
         {
             std::scoped_lock queueLock{gpu.queueMutex};
-            std::ignore = gpu.vkQueue.presentKHR(vk::PresentInfoKHR{
+            const auto presentResult{gpu.vkQueue.presentKHR(vk::PresentInfoKHR{
                 .swapchainCount = 1,
                 .pSwapchains = &**vkSwapchain,
                 .pImageIndices = &nextImage.second,
                 .waitSemaphoreCount = 1,
                 .pWaitSemaphores = &*presentSemaphore,
-            }); // We don't care about suboptimal images as they are caused by not respecting the transform hint, we handle transformations externally
+            })};
+            LOGD("GPU trace: vkQueuePresentKHR returned {}", vk::to_string(presentResult));
+            if (presentResult != vk::Result::eSuccess && presentResult != vk::Result::eSuboptimalKHR)
+                LOGE("GPU trace: vkQueuePresentKHR failed: {}", vk::to_string(presentResult));
+            static bool loggedFirstPresent{};
+            if (!loggedFirstPresent && (presentResult == vk::Result::eSuccess || presentResult == vk::Result::eSuboptimalKHR)) {
+                LOGI("GPU trace: first Vulkan presentation submitted successfully (image index: {}, result: {})", nextImage.second, vk::to_string(presentResult));
+                loggedFirstPresent = true;
+            } // Suboptimal images can occur when the transform hint is not respected; transformations are handled externally
         }
 
         timestamp = (timestamp && !*state.settings->disableFrameThrottling) ? timestamp : getMonotonicNsNow(); // We tie FPS to the submission time rather than presentation timestamp, if we don't have the presentation timestamp available or if frame throttling is disabled as we want the maximum measured FPS to not be restricted to the refresh rate
