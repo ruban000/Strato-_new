@@ -25,11 +25,30 @@ jobs:
       CCACHE_COMPILERCHECK: string:26.1.10909125
 
     steps:
-      - name: Checkout source and submodules
+      - name: Checkout source
         uses: actions/checkout@v4
         with:
-          submodules: recursive
+          submodules: false
           fetch-depth: 0
+
+      - name: Calculate submodule cache key
+        id: submodule-key
+        shell: bash
+        run: |
+          echo "hash=$(git ls-tree -r HEAD | awk '$1 == \"160000\" {print $3}' | sort | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore Git submodule cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            .git/modules
+            app/libraries
+          key: ${{ runner.os }}-submodules-${{ hashFiles('.gitmodules') }}-${{ steps.submodule-key.outputs.hash }}
+          restore-keys: |
+            ${{ runner.os }}-submodules-${{ hashFiles('.gitmodules') }}-
+
+      - name: Initialize Git submodules
+        run: git submodule update --init --recursive
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
