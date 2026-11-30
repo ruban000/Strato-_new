@@ -108,8 +108,12 @@ namespace skyline::kernel::svc {
         memory::MemoryAttribute mask{static_cast<u8>(ctx.w2)};
         memory::MemoryAttribute value{static_cast<u8>(ctx.w3)};
 
+        constexpr u8 supportedAttributes{0x18}; // Uncached (bit 3) and PermissionLocked (bit 4)
         auto maskedValue{mask.value | value.value};
-        if (maskedValue != mask.value || !mask.isUncached || mask.isDeviceShared || mask.isBorrowed || mask.isIpcLocked) [[unlikely]] {
+        if (maskedValue != mask.value || (mask.value & ~supportedAttributes) ||
+            (mask.isBorrowed || mask.isIpcLocked || mask.isDeviceShared) ||
+            (!mask.isUncached && !mask.isPermissionLocked) ||
+            (mask.isPermissionLocked && mask.isPermissionLocked != value.isPermissionLocked)) [[unlikely]] {
             ctx.w0 = result::InvalidCombination;
             LOGW("'mask' invalid: 0x{:X}, 0x{:X}", mask.value, value.value);
             return;
@@ -117,16 +121,18 @@ namespace skyline::kernel::svc {
 
         auto chunk{state.process->memory.GetChunk(address).value()};
 
-        // We only check the first found chunk for whatever reason.
-        if (!chunk.second.state.attributeChangeAllowed) [[unlikely]] {
+        // Uncached requires AttributeChangeAllowed; PermissionLocked has its own eligible-state flag.
+        if ((mask.isUncached && !chunk.second.state.attributeChangeAllowed) ||
+            (mask.isPermissionLocked && !state.process->memory.SetRegionPermissionLocked(span<u8>{address, size}))) [[unlikely]] {
             ctx.w0 = result::InvalidState;
-            LOGW("Attribute change not allowed for chunk: {}", fmt::ptr(chunk.first));
+            LOGW("Memory attribute change not allowed for range at {} (mask=0x{:X}, value=0x{:X})", fmt::ptr(address), mask.value, value.value);
             return;
         }
 
-        state.process->memory.SetRegionCpuCaching(span<u8>{address, size}, value.isUncached);
+        if (mask.isUncached)
+            state.process->memory.SetRegionCpuCaching(span<u8>{address, size}, value.isUncached);
 
-        LOGD("Set CPU caching to {} at {} - {} (0x{:X} bytes)", static_cast<bool>(value.isUncached), fmt::ptr(address), fmt::ptr(address + size), size);
+        LOGD("Set memory attributes mask=0x{:X}, value=0x{:X} at {} - {} (0x{:X} bytes)", mask.value, value.value, fmt::ptr(address), fmt::ptr(address + size), size);
         ctx.w0 = Result{};
     }
 
