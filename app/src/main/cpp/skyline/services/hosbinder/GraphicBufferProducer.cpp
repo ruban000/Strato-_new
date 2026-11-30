@@ -659,6 +659,7 @@ namespace skyline::service::hosbinder {
                 out.Push(slot);
                 out.PushOptionalFlattenable(fence);
                 out.Push(result);
+                LOGI("GPU trace: DequeueBuffer Binder reply prepared (slot: {}, status: {})", slot, static_cast<i32>(result));
                 break;
             }
 
@@ -687,6 +688,7 @@ namespace skyline::service::hosbinder {
             }
 
             case TransactionCode::QueueBuffer: {
+                LOGI("GPU trace: QueueBuffer Binder transaction received");
                 u32 width{}, height{}, pendingBufferCount{};
                 NativeWindowTransform transformHint{};
 
@@ -703,6 +705,7 @@ namespace skyline::service::hosbinder {
                 out.Push(transformHint);
                 out.Push(pendingBufferCount);
                 out.Push(result);
+                LOGI("GPU trace: QueueBuffer Binder reply prepared (slot: {}, status: {})", slot, static_cast<i32>(result));
                 break;
             }
 
