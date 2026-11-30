@@ -249,6 +249,7 @@ namespace skyline::gpu {
                     brokenSubgroupMaskExtractDynamic = true;
 
                 brokenSubgroupShuffle = true;
+                brokenFp32DenormFlush = true;
                 brokenSpirvVectorAccessChain = true;
                 maxGlobalPriority = vk::QueueGlobalPriorityEXT::eHigh;
                 break;
