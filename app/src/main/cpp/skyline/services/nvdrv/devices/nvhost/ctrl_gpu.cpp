@@ -50,6 +50,20 @@ namespace skyline::service::nvdrv::device::nvhost {
         return PosixResult::Success;
     }
 
+    PosixResult CtrlGpu::VsmsMapping3(span<u8> inlineBuffer, InOut<u64>) {
+        // This Strato GPU profile exposes one GPC with two TPCs and two SMs per TPC.
+        // The Switch 2 SDK expects one {GPC, TPC} byte pair for each virtual SM.
+        if (inlineBuffer.size() != 8)
+            return PosixResult::InvalidArgument;
+
+        for (size_t i{}; i < inlineBuffer.size(); i += 2) {
+            inlineBuffer[i] = 0; // GPC index
+            inlineBuffer[i + 1] = static_cast<u8>(i / 4); // Two SMs per TPC
+        }
+
+        return PosixResult::Success;
+    }
+
     PosixResult CtrlGpu::GetActiveSlotMask(Out<u32> slot, Out<u32> mask) {
         slot = 0x7;
         mask = 0x1;
