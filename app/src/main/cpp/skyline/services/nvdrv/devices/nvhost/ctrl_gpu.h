@@ -118,6 +118,11 @@ namespace skyline::service::nvdrv::device::nvhost {
         PosixResult GetTpcMasks3(span<u8> inlineBuffer, In<u32> bufSize, Out<u32> mask);
 
         /**
+         * @brief Returns the GPC/TPC pair for each virtual SM (Switch 2 SDK).
+         */
+        PosixResult VsmsMapping3(span<u8> inlineBuffer, InOut<u64> mapping);
+
+        /**
          * @brief Returns the mask value for a ZBC slot
          * @url https://switchbrew.org/wiki/NV_services#NVGPU_GPU_IOCTL_ZBC_GET_ACTIVE_SLOT_MASK
          */
