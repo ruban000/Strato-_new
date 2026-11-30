@@ -94,4 +94,16 @@ void EmitIAbs64(EmitContext& ctx, IR::Inst& inst, ScalarS32 value) {
     ctx.Add("ABS.S64 {},{};", inst, value);
 }""",
 )
-print("Applied Eden IAbs64 backport (or verified it was already applied).")
+replace_once(
+    "profile.h",
+    "    bool has_broken_fp16_float_controls{};\n",
+    "    bool has_broken_fp16_float_controls{};\n"
+    "    /// Declaring fp32 denorm flush-to-zero miscompiles on Qualcomm drivers\n"
+    "    bool has_broken_fp32_denorm_flush{};\n",
+)
+replace_once(
+    "backend/spirv/emit_spirv.cpp",
+    "        if (profile.support_fp32_denorm_flush) {",
+    "        if (profile.support_fp32_denorm_flush && !profile.has_broken_fp32_denorm_flush) {",
+)
+print("Applied Eden IAbs64 and Qualcomm FP32 denorm shader backports (or verified it was already applied).")
