@@ -102,6 +102,7 @@ namespace skyline::gpu::interconnect {
     void CommandRecordThread::ProcessSlot(Slot *slot) {
         TRACE_EVENT_FMT("gpu", "ProcessSlot: {}, execution: {}", fmt::ptr(slot), u64{slot->executionTag});
         auto &gpu{*state.gpu};
+        LOGI("GPU trace: ProcessSlot begin, execution={}, nodes={}", u64{slot->executionTag}, slot->nodes.size());
 
         vk::RenderPass lRenderPass;
         u32 subpassIndex;
@@ -162,10 +163,12 @@ namespace skyline::gpu::interconnect {
             #undef NODE
         }
 
+        LOGI("GPU trace: ProcessSlot recorded, execution={}, nodes={}", u64{slot->executionTag}, slot->nodes.size());
         slot->commandBuffer.end();
         slot->ready = false;
 
         gpu.scheduler.SubmitCommandBuffer(slot->commandBuffer, slot->cycle);
+        LOGI("GPU trace: Vulkan command buffer submitted, execution={}", u64{slot->executionTag});
 
         slot->nodes.clear();
         slot->allocator.Reset();
