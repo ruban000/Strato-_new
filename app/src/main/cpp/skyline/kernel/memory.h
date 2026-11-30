@@ -75,6 +75,7 @@ namespace skyline {
                 bool isIpcLocked : 1; //!< True when IpcRefCount > 0
                 bool isDeviceShared : 1; //!< True when DeviceRefCount > 0
                 bool isUncached : 1; //!< This is used to disable memory caching to share memory with the GPU
+                bool isPermissionLocked : 1; //!< Permission locking is irreversible and restricted to eligible code memory
             };
             u8 value;
         };
@@ -162,6 +163,7 @@ namespace skyline {
                 bool attributeChangeAllowed : 1; //!< If the application can use svcSetMemoryAttribute on this block
                 bool codeMemoryAllowed : 1; //!< If the application can use svcCreateCodeMemory on this block
                 bool isLinearMapped : 1; //!< If this block is mapped linearly
+                bool permissionLockAllowed : 1; //!< If svcSetMemoryAttribute may set PermissionLocked on this block
             };
             u32 value;
         };
@@ -176,12 +178,12 @@ namespace skyline {
             constexpr MemoryState Io{0x00182001};
             constexpr MemoryState Static{0x00042002};
             constexpr MemoryState Code{0x04DC7E03};
-            constexpr MemoryState CodeMutable{0x07FEBD04};
+            constexpr MemoryState CodeMutable{0x0FFEBD04};
             constexpr MemoryState Heap{0x077EBD05};
             constexpr MemoryState SharedMemory{0x04402006};
 
             constexpr MemoryState AliasCode{0x04DD7E08};
-            constexpr MemoryState AliasCodeData{0x07FFBD09};
+            constexpr MemoryState AliasCodeData{0x0FFFBD09};
             constexpr MemoryState Ipc{0x045C3C0A};
             constexpr MemoryState Stack{0x045C3C0B};
             constexpr MemoryState ThreadLocal{0x0400200C};
@@ -317,6 +319,12 @@ namespace skyline {
              * @brief Sets the isUncached attribute for chunks within a certain range
              */
             void SetRegionCpuCaching(span<u8> memory, bool value);
+
+            /**
+             * @brief Irreversibly sets the PermissionLocked attribute if every chunk permits it
+             * @return Whether all chunks in the range permit permission locking
+             */
+            bool SetRegionPermissionLocked(span<u8> memory);
 
             /**
              * @brief Sets the permissions for chunks within a certain range
