@@ -2,11 +2,34 @@
 // Copyright © 2021 Skyline Team and Contributors (https://github.com/skyline-emu/)
 
 #include "command_nodes.h"
+#include <gpu/vulkan_wrapper.h>
 #include "gpu/texture/texture.h"
 #include <vulkan/vulkan_enums.hpp>
 
 namespace skyline::gpu::interconnect::node {
     RenderPassNode::RenderPassNode(vk::Rect2D renderArea) : renderArea{renderArea} {}
+
+    diagnostics::PassProfile RenderPassNode::GetProfile() const {
+        diagnostics::PassProfile profile{renderArea.extent.width, renderArea.extent.height,
+            static_cast<uint32_t>(attachmentDescriptions.size())};
+        for (const auto &a : attachmentDescriptions) {
+            // Count stencil separately only for formats that contain it.
+            const bool stencil = a.format == vk::Format::eS8Uint ||
+                a.format == vk::Format::eD16UnormS8Uint || a.format == vk::Format::eD24UnormS8Uint ||
+                a.format == vk::Format::eD32SfloatS8Uint;
+            if (a.format != vk::Format::eS8Uint) {
+                profile.loads += a.loadOp == vk::AttachmentLoadOp::eLoad;
+                profile.clears += a.loadOp == vk::AttachmentLoadOp::eClear;
+                profile.stores += a.storeOp == vk::AttachmentStoreOp::eStore;
+            }
+            if (stencil) {
+                profile.loads += a.stencilLoadOp == vk::AttachmentLoadOp::eLoad;
+                profile.clears += a.stencilLoadOp == vk::AttachmentLoadOp::eClear;
+                profile.stores += a.stencilStoreOp == vk::AttachmentStoreOp::eStore;
+            }
+        }
+        return profile;
+    }
 
     u32 RenderPassNode::AddAttachment(TextureView *view, GPU &gpu) {
         auto vkView{view->GetView()};
@@ -22,8 +45,8 @@ namespace skyline::gpu::interconnect::node {
                     .width = view->texture->dimensions.width,
                     .height = view->texture->dimensions.height,
                     .layerCount = view->range.layerCount,
-                    .viewFormatCount = 1,
-                    .pViewFormats = &view->format->vkFormat,
+                    .viewFormatCount = view->texture->viewFormats.empty() ? 1U : static_cast<u32>(view->texture->viewFormats.size()),
+                    .pViewFormats = view->texture->viewFormats.empty() ? &view->format->vkFormat : view->texture->viewFormats.data(),
                 });
 
             attachmentDescriptions.push_back(vk::AttachmentDescription{
@@ -94,7 +117,7 @@ namespace skyline::gpu::interconnect::node {
                 }
 
                 auto &subpassPreserveAttachments{preserveAttachmentReferences[static_cast<size_t>(std::distance(subpassDescriptions.begin(), it))]};
-                if (std::find(subpassPreserveAttachments.begin(), subpassPreserveAttachments.end(), attachmentIndex) != subpassPreserveAttachments.end())
+                if (std::find(subpassPreserveAttachments.begin(), subpassPreserveAttachments.end(), attachmentIndex) == subpassPreserveAttachments.end())
                     subpassPreserveAttachments.push_back(attachmentIndex);
             }
 
@@ -185,7 +208,8 @@ namespace skyline::gpu::interconnect::node {
         if (attachmentDescription.loadOp == vk::AttachmentLoadOp::eLoad) {
             attachmentDescription.loadOp = vk::AttachmentLoadOp::eClear;
 
-            clearValues.resize(attachmentIndex + 1);
+            if (clearValues.size() <= attachmentIndex)
+                clearValues.resize(attachmentIndex + 1);
             clearValues[attachmentIndex].color = value;
 
             return true;
@@ -196,27 +220,32 @@ namespace skyline::gpu::interconnect::node {
         return false;
     }
 
-    bool RenderPassNode::ClearDepthStencilAttachment(const vk::ClearDepthStencilValue &value, GPU& gpu) {
+    bool RenderPassNode::ClearDepthStencilAttachment(const vk::ClearDepthStencilValue &value, vk::ImageAspectFlags aspects, GPU& gpu) {
         auto attachmentReference{RebasePointer(attachmentReferences, subpassDescriptions.back().pDepthStencilAttachment)};
         auto attachmentIndex{attachmentReference->attachment};
-
         for (const auto &reference : attachmentReferences)
             if (reference.attachment == attachmentIndex && &reference != attachmentReference)
                 return false;
 
-        auto &attachmentDescription{attachmentDescriptions.at(attachmentIndex)};
-        if (attachmentDescription.loadOp == vk::AttachmentLoadOp::eLoad) {
-            attachmentDescription.loadOp = vk::AttachmentLoadOp::eClear;
-
+        auto &description{attachmentDescriptions.at(attachmentIndex)};
+        const bool depth = static_cast<bool>(aspects & vk::ImageAspectFlagBits::eDepth);
+        const bool stencil = static_cast<bool>(aspects & vk::ImageAspectFlagBits::eStencil);
+        if (!depth && !stencil)
+            return false;
+        if ((depth && description.loadOp != vk::AttachmentLoadOp::eLoad) ||
+            (stencil && description.stencilLoadOp != vk::AttachmentLoadOp::eLoad))
+            return false;
+        if (depth)
+            description.loadOp = vk::AttachmentLoadOp::eClear;
+        if (stencil)
+            description.stencilLoadOp = vk::AttachmentLoadOp::eClear;
+        if (clearValues.size() <= attachmentIndex)
             clearValues.resize(attachmentIndex + 1);
-            clearValues[attachmentIndex].depthStencil = value;
-
-            return true;
-        } else if (attachmentDescription.loadOp == vk::AttachmentLoadOp::eClear && clearValues[attachmentIndex].depthStencil == value) {
-            return true;
-        }
-
-        return false;
+        if (depth)
+            clearValues[attachmentIndex].depthStencil.depth = value.depth;
+        if (stencil)
+            clearValues[attachmentIndex].depthStencil.stencil = value.stencil;
+        return true;
     }
 
     vk::RenderPass RenderPassNode::operator()(vk::raii::CommandBuffer &commandBuffer, const std::shared_ptr<FenceCycle> &cycle, GPU &gpu) {
@@ -291,6 +320,8 @@ namespace skyline::gpu::interconnect::node {
         if (!useImagelessFramebuffer)
             renderPassBeginInfo.unlink<vk::RenderPassAttachmentBeginInfo>();
 
+        diagnostics::RecordRenderArea(renderArea.extent.width, renderArea.extent.height);
+        diagnostics::RecordCommand(diagnostics::Command::RenderPass);
         commandBuffer.beginRenderPass(renderPassBeginInfo.get<vk::RenderPassBeginInfo>(), vk::SubpassContents::eInline);
 
         return renderPass;

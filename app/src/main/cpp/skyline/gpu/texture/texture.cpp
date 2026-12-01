@@ -2,6 +2,8 @@
 // Copyright © 2020 Skyline Team and Contributors (https://github.com/skyline-emu/)
 
 #include <gpu.h>
+#include <chrono>
+#include <gpu/vulkan_wrapper.h>
 #include <kernel/memory.h>
 #include <kernel/types/KProcess.h>
 #include <common/trace.h>
@@ -81,13 +83,17 @@ namespace skyline::gpu {
     Texture::TextureViewStorage::TextureViewStorage(vk::ImageViewType type, texture::Format format, vk::ComponentMapping mapping, vk::ImageSubresourceRange range, vk::raii::ImageView &&vkView) : type(type), format(format), mapping(mapping), range(range), vkView(std::move(vkView)) {}
 
     vk::ImageView TextureView::GetView() {
-        if (vkView)
+        if (vkView) {
+            diagnostics::RecordCommand(diagnostics::Command::ViewCacheHit);
             return vkView;
+        }
 
         auto it{std::find_if(texture->views.begin(), texture->views.end(), [this](const Texture::TextureViewStorage &view) {
             return view.type == type && view.format == format && view.mapping == mapping && view.range == range;
         })};
         if (it == texture->views.end()) {
+            diagnostics::RecordCommand(diagnostics::Command::ViewCacheMiss);
+            diagnostics::ScopedStage timer{diagnostics::Stage::ViewCreate};
             vk::ImageViewCreateInfo createInfo{
                 .image = texture->GetBacking(),
                 .viewType = type,
@@ -97,6 +103,8 @@ namespace skyline::gpu {
             };
 
             it = texture->views.emplace(texture->views.end(), type, format, mapping, range, vk::raii::ImageView{texture->gpu.vkDevice, createInfo});
+        } else {
+            diagnostics::RecordCommand(diagnostics::Command::ViewCacheHit);
         }
 
         return vkView = *it->vkView;
@@ -426,7 +434,7 @@ namespace skyline::gpu {
 
     void Texture::CopyIntoStagingBuffer(const vk::raii::CommandBuffer &commandBuffer, const std::shared_ptr<memory::StagingBuffer> &stagingBuffer) {
         auto image{GetBacking()};
-        commandBuffer.pipelineBarrier(vk::PipelineStageFlagBits::eBottomOfPipe, vk::PipelineStageFlagBits::eTransfer, {}, {}, {}, vk::ImageMemoryBarrier{
+        commandBuffer.pipelineBarrier(vk::PipelineStageFlagBits::eAllCommands, vk::PipelineStageFlagBits::eTransfer, {}, {}, {}, vk::ImageMemoryBarrier{
             .image = image,
             .srcAccessMask = vk::AccessFlagBits::eMemoryWrite,
             .dstAccessMask = vk::AccessFlagBits::eTransferRead,
@@ -625,7 +633,42 @@ namespace skyline::gpu {
             .pQueueFamilyIndices = &gpu.vkQueueFamilyIndex,
             .initialLayout = layout,
         };
-        backing = tiling != vk::ImageTiling::eLinear ? gpu.memory.AllocateImage(imageCreateInfo) : gpu.memory.AllocateMappedImage(imageCreateInfo);
+        // Start with the core 32-bit color compatibility class. Do not narrow
+        // to the first observed alias: later guest views may need other formats.
+        vk::ImageFormatListCreateInfo formatList{};
+        if (*gpu.state.settings->useMutableFormatList && gpu.traits.supportsImageFormatList &&
+            (flags & vk::ImageCreateFlagBits::eMutableFormat) &&
+            tiling == vk::ImageTiling::eOptimal && format->vkAspect == vk::ImageAspectFlagBits::eColor &&
+            !format->IsCompressed() && format->bpb == 4) {
+            // Vulkan's core 32-bit compatibility class. The pinned Vulkan-Hpp
+            // version does not provide compatibilityClass().
+            const auto appendRange = [&](VkFormat first, VkFormat last) {
+                for (int i = first; i <= last; ++i)
+                    viewFormats.push_back(static_cast<vk::Format>(i));
+            };
+            appendRange(VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_A2B10G10R10_SINT_PACK32);
+            appendRange(VK_FORMAT_R16G16_UNORM, VK_FORMAT_R16G16_SFLOAT);
+            appendRange(VK_FORMAT_R32_UINT, VK_FORMAT_R32_SFLOAT);
+            appendRange(VK_FORMAT_B10G11R11_UFLOAT_PACK32, VK_FORMAT_E5B9G9R9_UFLOAT_PACK32);
+            if (!viewFormats.empty() &&
+                std::find(viewFormats.begin(), viewFormats.end(), format->vkFormat) != viewFormats.end()) {
+                formatList.viewFormatCount = static_cast<uint32_t>(viewFormats.size());
+                formatList.pViewFormats = viewFormats.data();
+                imageCreateInfo.pNext = &formatList;
+                try {
+                    backing = gpu.memory.AllocateImage(imageCreateInfo);
+                    diagnostics::RecordCommand(diagnostics::Command::FormatListImage);
+                } catch (const std::exception &e) {
+                    LOGW("Mutable format list allocation failed; retrying legacy image: {}", e.what());
+                    imageCreateInfo.pNext = nullptr;
+                    viewFormats.clear();
+                }
+            } else {
+                viewFormats.clear();
+            }
+        }
+        if (viewFormats.empty())
+            backing = tiling != vk::ImageTiling::eLinear ? gpu.memory.AllocateImage(imageCreateInfo) : gpu.memory.AllocateMappedImage(imageCreateInfo);
 
         SetupGuestMappings();
     }
@@ -778,9 +821,9 @@ namespace skyline::gpu {
         }
     }
 
-    void Texture::SynchronizeHostInline(const vk::raii::CommandBuffer &commandBuffer, const std::shared_ptr<FenceCycle> &pCycle, bool gpuDirty) {
+    bool Texture::SynchronizeHostInline(const vk::raii::CommandBuffer &commandBuffer, const std::shared_ptr<FenceCycle> &pCycle, bool gpuDirty) {
         if (!guest)
-            return;
+            return false;
 
         TRACE_EVENT("gpu", "Texture::SynchronizeHostInline");
         // FIXME (TEXMAN): This should really be tracked on the texture usage side
@@ -793,9 +836,9 @@ namespace skyline::gpu {
                 dirtyState = DirtyState::GpuDirty;
                 gpu.state.process->trap.TrapRegions(*trapHandle, false);
                 FreeGuest();
-                return;
+                return false;
             } else if (dirtyState != DirtyState::CpuDirty) {
-                return;
+                return false;
             }
 
             dirtyState = gpuDirty ? DirtyState::GpuDirty : DirtyState::Clean;
@@ -816,6 +859,7 @@ namespace skyline::gpu {
             if (dirtyState == DirtyState::GpuDirty)
                 FreeGuest();
         }
+        return static_cast<bool>(stagingBuffer);
     }
 
     void Texture::SynchronizeGuest(bool cpuDirty, bool skipTrap) {
@@ -876,10 +920,6 @@ namespace skyline::gpu {
         if (!pFormat || pFormat == guest->format)
             pFormat = format; // We want to use the texture's format if it isn't supplied or if the requested format matches the guest format then we want to use the host format just in case it is host incompatible and the host format differs from the guest format
 
-        auto viewFormat{pFormat->vkFormat}, textureFormat{format->vkFormat};
-        if (gpu.traits.quirks.vkImageMutableFormatCostly && viewFormat != textureFormat && (!gpu.traits.quirks.adrenoRelaxedFormatAliasing || !texture::IsAdrenoAliasCompatible(viewFormat, textureFormat)))
-            LOGW("Creating a view of a texture with a different format without mutable format: {} - {}", vk::to_string(viewFormat), vk::to_string(textureFormat));
-
         if ((pFormat->vkAspect & format->vkAspect) == vk::ImageAspectFlagBits{}) {
             pFormat = format; // If the requested format doesn't share any aspects then fallback to the texture's format in the hope it's more likely to function
             range.aspectMask = format->Aspect(mapping.r == vk::ComponentSwizzle::eR);
@@ -892,18 +932,40 @@ namespace skyline::gpu {
             mapping = vk::ComponentMapping{};
         }
 
+        // Count the actual requested host view after the aspect and BGRA
+        // workarounds, not guest requests that were already made compatible.
+        auto viewFormat{pFormat->vkFormat}, textureFormat{format->vkFormat};
+        if (viewFormat != textureFormat) {
+            if (!(flags & vk::ImageCreateFlagBits::eMutableFormat))
+                diagnostics::RecordCommand(diagnostics::Command::FormatAlias);
+            else
+                diagnostics::RecordCommand(diagnostics::Command::MutableFormatAlias);
+        }
+        if (!(flags & vk::ImageCreateFlagBits::eMutableFormat) && viewFormat != textureFormat &&
+            (!gpu.traits.quirks.adrenoRelaxedFormatAliasing || !texture::IsAdrenoAliasCompatible(viewFormat, textureFormat)))
+            LOGW("Creating a view of a texture with a different format without mutable format: {} - {}", vk::to_string(viewFormat), vk::to_string(textureFormat));
+
         return std::make_shared<TextureView>(shared_from_this(), type, range, pFormat, mapping);
     }
 
     void Texture::CopyFrom(std::shared_ptr<Texture> source, vk::Semaphore waitSemaphore, vk::Semaphore signalSemaphore, texture::Format srcFormat, const vk::ImageSubresourceRange &subresource) {
+        using Clock = std::chrono::steady_clock;
+        auto ms = [](Clock::duration d) { return std::chrono::duration<double, std::milli>(d).count(); };
+        const auto begin = Clock::now();
         if (cycle)
             cycle->WaitSubmit();
+        const auto dstSubmitted = Clock::now();
         if (source->cycle)
             source->cycle->WaitSubmit();
 
+        const auto srcSubmitted = Clock::now();
         WaitOnBacking();
         source->WaitOnBacking();
+        const auto backingReady = Clock::now();
         WaitOnFence();
+        const auto destinationReady = Clock::now();
+        auto submitBegin = destinationReady;
+        auto submitEnd = destinationReady;
 
         if (source->layout == vk::ImageLayout::eUndefined)
             throw exception("Cannot copy from image with undefined layout");
@@ -920,12 +982,11 @@ namespace skyline::gpu {
             if (extraWaitSemaphore)
                 waitSemaphores.push_back(extraWaitSemaphore);
 
-            return gpu.scheduler.Submit([&](vk::raii::CommandBuffer &commandBuffer) {
-                boost::container::small_vector<vk::ImageMemoryBarrier, 2> beforeCopy;
-                boost::container::small_vector<vk::ImageMemoryBarrier, 2> afterCopy;
+            submitBegin = Clock::now();
+            auto result = gpu.scheduler.Submit([&](vk::raii::CommandBuffer &commandBuffer) {
                 auto sourceBacking{source->GetBacking()};
                 if (source->layout != vk::ImageLayout::eTransferSrcOptimal) {
-                    beforeCopy.push_back(vk::ImageMemoryBarrier{
+                    commandBuffer.pipelineBarrier(vk::PipelineStageFlagBits::eAllCommands, vk::PipelineStageFlagBits::eTransfer, {}, {}, {}, vk::ImageMemoryBarrier{
                         .image = sourceBacking,
                         .srcAccessMask = vk::AccessFlagBits::eMemoryWrite,
                         .dstAccessMask = vk::AccessFlagBits::eTransferRead,
@@ -939,7 +1000,7 @@ namespace skyline::gpu {
 
                 auto destinationBacking{GetBacking()};
                 if (layout != vk::ImageLayout::eTransferDstOptimal) {
-                    beforeCopy.push_back(vk::ImageMemoryBarrier{
+                    commandBuffer.pipelineBarrier(vk::PipelineStageFlagBits::eAllCommands, vk::PipelineStageFlagBits::eAllCommands, {}, {}, {}, vk::ImageMemoryBarrier{
                         .image = destinationBacking,
                         .srcAccessMask = vk::AccessFlagBits::eMemoryRead,
                         .dstAccessMask = vk::AccessFlagBits::eTransferWrite,
@@ -953,9 +1014,6 @@ namespace skyline::gpu {
                     if (layout == vk::ImageLayout::eUndefined)
                         layout = vk::ImageLayout::eTransferDstOptimal;
                 }
-
-                if (!beforeCopy.empty())
-                    commandBuffer.pipelineBarrier(vk::PipelineStageFlagBits::eAllCommands, vk::PipelineStageFlagBits::eTransfer, {}, {}, {}, beforeCopy);
 
                 vk::ImageSubresourceLayers subresourceLayers{
                     .aspectMask = subresource.aspectMask,
@@ -991,7 +1049,7 @@ namespace skyline::gpu {
                 }
 
                 if (layout != vk::ImageLayout::eTransferDstOptimal)
-                    afterCopy.push_back(vk::ImageMemoryBarrier{
+                    commandBuffer.pipelineBarrier(vk::PipelineStageFlagBits::eAllCommands, vk::PipelineStageFlagBits::eAllCommands, {}, {}, {}, vk::ImageMemoryBarrier{
                         .image = destinationBacking,
                         .srcAccessMask = vk::AccessFlagBits::eTransferWrite,
                         .dstAccessMask = vk::AccessFlagBits::eMemoryRead,
@@ -1003,7 +1061,7 @@ namespace skyline::gpu {
                         });
 
                 if (source->layout != vk::ImageLayout::eTransferSrcOptimal)
-                    afterCopy.push_back(vk::ImageMemoryBarrier{
+                    commandBuffer.pipelineBarrier(vk::PipelineStageFlagBits::eAllCommands, vk::PipelineStageFlagBits::eAllCommands, {}, {}, {}, vk::ImageMemoryBarrier{
                         .image = sourceBacking,
                         .srcAccessMask = vk::AccessFlagBits::eTransferRead,
                         .dstAccessMask = vk::AccessFlagBits::eMemoryRead | vk::AccessFlagBits::eMemoryWrite,
@@ -1013,9 +1071,9 @@ namespace skyline::gpu {
                         .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
                         .subresourceRange = subresource,
                         });
-                if (!afterCopy.empty())
-                    commandBuffer.pipelineBarrier(vk::PipelineStageFlagBits::eTransfer, vk::PipelineStageFlagBits::eAllCommands, {}, {}, {}, afterCopy);
-            }, waitSemaphores, span<vk::Semaphore>{signalSemaphore});
+            }, waitSemaphores, span<vk::Semaphore>{signalSemaphore}, true);
+            submitEnd = Clock::now();
+            return result;
         }};
 
         auto newCycle{[&]{
@@ -1026,6 +1084,9 @@ namespace skyline::gpu {
         }()};
         newCycle->AttachObjects(std::move(source), shared_from_this());
         cycle = newCycle;
+        diagnostics::RecordCopyStages(ms(dstSubmitted-begin), ms(srcSubmitted-dstSubmitted),
+            ms(backingReady-srcSubmitted), ms(destinationReady-backingReady),
+            ms(submitBegin-destinationReady), ms(submitEnd-submitBegin), ms(Clock::now()-submitEnd));
     }
 
     bool Texture::ValidateRenderPassUsage(u32 renderPassIndex, texture::RenderPassUsage renderPassUsage) {

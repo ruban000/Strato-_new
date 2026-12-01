@@ -37,6 +37,14 @@ data class NativeSettings(
     var useDirectMemoryImport : Boolean,
     var forceMaxGpuClocks : Boolean,
     var freeGuestTextureMemory : Boolean,
+    var nativeFifoPacing : Boolean = false,
+    var selectiveUploadBarriers : Boolean = true,
+    var mergeFullClears : Boolean = true,
+    var useSynchronization2 : Boolean = false,
+    var recordThreadAffinity : Boolean = false,
+    var recordPerformanceHint : Boolean = false,
+    var sampleRenderPasses : Boolean = true,
+    var useMutableFormatList : Boolean = false,
     var lowCostTextureFiltering : Boolean,
     var disableShaderCache : Boolean,
 
@@ -66,6 +74,14 @@ data class NativeSettings(
         pref.useDirectMemoryImport,
         pref.forceMaxGpuClocks,
         pref.freeGuestTextureMemory,
+        pref.nativeFifoPacing,
+        pref.selectiveUploadBarriers,
+        pref.mergeFullClears,
+        pref.useSynchronization2,
+        pref.recordThreadAffinity,
+        pref.recordPerformanceHint,
+        pref.sampleRenderPasses,
+        pref.useMutableFormatList,
         pref.lowCostTextureFiltering,
         pref.disableShaderCache,
         pref.enableFastGpuReadbackHack,
@@ -79,4 +95,25 @@ data class NativeSettings(
      * Updates settings in libskyline during emulation
      */
     external fun updateNative()
+
+    /**
+     * Opt-in A/B presets. Do not override stored preferences, driver selection,
+     * texture quality or guest clocks. These are candidates, not measured gains.
+     */
+    fun applyMeasuredGameProfile(titleId : String?) {
+        when (titleId?.uppercase()) {
+            "0100A5C00D162000" -> {
+                nativeFifoPacing = true
+                forceTripleBuffering = true
+                disableFrameThrottling = false
+                disableShaderCache = false
+            }
+            "0100A250097F0000" -> {
+                nativeFifoPacing = false
+                useMutableFormatList = false
+                useSynchronization2 = false
+                disableShaderCache = false
+            }
+        }
+    }
 }

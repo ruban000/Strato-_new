@@ -77,6 +77,7 @@ namespace skyline {
                     auto next{start + 1};
                     next = (next == reinterpret_cast<Type *>(vector.end().base())) ? reinterpret_cast<Type *>(vector.begin().base()) : next;
                     function(*next);
+                    std::destroy_at(next);
                     start = next;
                 }
 
@@ -94,6 +95,7 @@ namespace skyline {
             auto next{start + 1};
             next = (next == reinterpret_cast<Type *>(vector.end().base())) ? reinterpret_cast<Type *>(vector.begin().base()) : next;
             Type item{std::move(*next)};
+            std::destroy_at(next);
             start = next;
 
             consumeCondition.notify_one();
@@ -122,7 +124,7 @@ namespace skyline {
                     waitEnd = end;
                     continue;
                 }
-                *next = item;
+                std::construct_at(next, item);
                 end = next;
                 produceCondition.notify_one();
                 break;
@@ -150,7 +152,7 @@ namespace skyline {
                     waitEnd = end;
                     continue;
                 }
-                *next = std::move(item);
+                std::construct_at(next, std::move(item));
                 end = next;
                 produceCondition.notify_one();
                 break;

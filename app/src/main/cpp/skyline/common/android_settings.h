@@ -48,6 +48,14 @@ namespace skyline {
             forceMaxGpuClocks = ktSettings.GetBool("forceMaxGpuClocks");
             disableShaderCache = ktSettings.GetBool("disableShaderCache");
             freeGuestTextureMemory = ktSettings.GetBool("freeGuestTextureMemory");
+            nativeFifoPacing = ktSettings.GetBool("nativeFifoPacing");
+            selectiveUploadBarriers = ktSettings.GetBool("selectiveUploadBarriers");
+            mergeFullClears = ktSettings.GetBool("mergeFullClears");
+            useSynchronization2 = ktSettings.GetBool("useSynchronization2");
+            recordThreadAffinity = ktSettings.GetBool("recordThreadAffinity");
+            recordPerformanceHint = ktSettings.GetBool("recordPerformanceHint");
+            sampleRenderPasses = ktSettings.GetBool("sampleRenderPasses");
+            useMutableFormatList = ktSettings.GetBool("useMutableFormatList");
             enableFastGpuReadbackHack = ktSettings.GetBool("enableFastGpuReadbackHack");
             enableFastReadbackWrites = ktSettings.GetBool("enableFastReadbackWrites");
             disableSubgroupShuffle = ktSettings.GetBool("disableSubgroupShuffle");

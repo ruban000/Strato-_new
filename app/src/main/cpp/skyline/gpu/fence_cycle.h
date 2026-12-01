@@ -24,7 +24,7 @@ namespace skyline::gpu {
         const vk::raii::Device &device;
         std::recursive_timed_mutex mutex;
         std::condition_variable_any submitCondition;
-        bool submitted{}; //!< If the fence has been submitted to the GPU
+        std::atomic<bool> submitted{}; //!< If the fence has been submitted to the GPU
         vk::Fence fence;
         vk::Semaphore semaphore; //!< Semaphore that will be signalled upon GPU completion of the fence
         bool semaphoreSubmitWait{}; //!< If the semaphore needs to be waited on (on GPU) before the fence's command buffer begins. Used to ensure fences that wouldn't otherwise be unsignalled are unsignalled
@@ -102,11 +102,13 @@ namespace skyline::gpu {
          * @brief Waits for submission of the command buffer associated with this cycle to the GPU
          */
         void WaitSubmit() {
-            if (signalled.test(std::memory_order_consume))
+            // Submission is immutable within a cycle. The waiter may hold
+            // mutex while waiting for GPU completion, which is not needed here.
+            if (submitted.load(std::memory_order_acquire) || signalled.test(std::memory_order_acquire))
                 return;
 
             std::unique_lock lock{mutex};
-            if (submitted)
+            if (submitted.load(std::memory_order_acquire))
                 return;
 
             if (signalled.test(std::memory_order_consume))
@@ -122,7 +124,7 @@ namespace skyline::gpu {
             }
             lock.lock();
 
-            submitCondition.wait(lock, [this] { return submitted; });
+            submitCondition.wait(lock, [this] { return submitted.load(std::memory_order_acquire); });
         }
 
         /**
@@ -147,7 +149,7 @@ namespace skyline::gpu {
 
             std::unique_lock lock{mutex};
 
-            submitCondition.wait(lock, [&] { return submitted; });
+            submitCondition.wait(lock, [&] { return submitted.load(std::memory_order_acquire); });
 
             if (signalled.test(std::memory_order_relaxed)) {
                 if (shouldDestroy)
@@ -214,7 +216,7 @@ namespace skyline::gpu {
                 return true;
             }
 
-            if (!submitted)
+            if (!submitted.load(std::memory_order_acquire))
                 return false;
 
             auto status{(*device).getFenceStatus(fence, *device.getDispatcher())};
@@ -264,7 +266,7 @@ namespace skyline::gpu {
          */
         void NotifySubmitted() {
             std::scoped_lock lock{mutex};
-            submitted = true;
+            submitted.store(true, std::memory_order_release);
             submitCondition.notify_all();
         }
     };

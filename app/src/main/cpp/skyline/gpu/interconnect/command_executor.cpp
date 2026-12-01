@@ -2,10 +2,13 @@
 // Copyright © 2021 Skyline Team and Contributors (https://github.com/skyline-emu/)
 
 #include <chrono>
+#include <common/performance_affinity.h>
+#include <common/record_performance_hint.h>
 #include <condition_variable>
 #include <mutex>
 #include <range/v3/view.hpp>
 #include <adrenotools/driver.h>
+#include <gpu/vulkan_wrapper.h>
 #include <common/settings.h>
 #include <loader/loader.h>
 #include <gpu.h>
@@ -15,6 +18,7 @@
 
 namespace skyline::gpu::interconnect {
     static void RecordFullBarrier(vk::raii::CommandBuffer &commandBuffer) {
+        diagnostics::RecordCommand(diagnostics::Command::Barrier);
         commandBuffer.pipelineBarrier(
             vk::PipelineStageFlagBits::eAllCommands, vk::PipelineStageFlagBits::eAllCommands, {}, vk::MemoryBarrier{
                 .srcAccessMask = vk::AccessFlagBits::eMemoryRead | vk::AccessFlagBits::eMemoryWrite,
@@ -55,6 +59,8 @@ namespace skyline::gpu::interconnect {
           commandBuffer{AllocateRaiiCommandBuffer(gpu, commandPool)},
           fence{gpu.vkDevice, vk::FenceCreateInfo{ .flags = vk::FenceCreateFlagBits::eSignaled }},
           semaphore{gpu.vkDevice, vk::SemaphoreCreateInfo{}},
+          timestamps{gpu.vkDevice, gpu.vkPhysicalDevice, gpu.vkQueueFamilyIndex, diagnostics::Stage::GpuRender},
+          passTimestamps{gpu.vkDevice, gpu.vkPhysicalDevice, gpu.vkQueueFamilyIndex},
           cycle{std::make_shared<FenceCycle>(gpu.vkDevice, *fence, *semaphore, true)},
           nodes{allocator},
           pendingPostRenderPassNodes{allocator} {
@@ -66,6 +72,8 @@ namespace skyline::gpu::interconnect {
           commandBuffer{std::move(other.commandBuffer)},
           fence{std::move(other.fence)},
           semaphore{std::move(other.semaphore)},
+          timestamps{std::move(other.timestamps)},
+          passTimestamps{std::move(other.passTimestamps)},
           cycle{std::move(other.cycle)},
           allocator{std::move(other.allocator)},
           nodes{std::move(other.nodes)},
@@ -76,6 +84,8 @@ namespace skyline::gpu::interconnect {
         auto startTime{util::GetTimeNs()};
 
         cycle->Wait();
+        timestamps.Read();
+        passTimestamps.Read();
         cycle = std::make_shared<FenceCycle>(*cycle);
         if (util::GetTimeNs() - startTime > GrowThresholdNs)
             didWait = true;
@@ -95,6 +105,7 @@ namespace skyline::gpu::interconnect {
         commandBuffer.begin(vk::CommandBufferBeginInfo{
             .flags = vk::CommandBufferUsageFlagBits::eOneTimeSubmit,
         });
+        timestamps.Begin(commandBuffer);
         ready = true;
         beginCondition.notify_all();
     }
@@ -106,6 +117,12 @@ namespace skyline::gpu::interconnect {
         vk::RenderPass lRenderPass;
         u32 subpassIndex;
 
+        {
+        diagnostics::ScopedStage timer{diagnostics::Stage::RecordSlot};
+        if (*state.settings->sampleRenderPasses)
+            slot->passTimestamps.Prepare(slot->commandBuffer);
+        else
+            slot->passTimestamps.Disable();
         using namespace node;
         for (NodeVariant &node : slot->nodes) {
             std::visit(VariantVisitor{
@@ -134,6 +151,8 @@ namespace skyline::gpu::interconnect {
 
                 [&](RenderPassNode &node) {
                     TRACE_EVENT_INSTANT("gpu", "RenderPassNode");
+                    if (slot->passTimestamps.IsActive())
+                        slot->passTimestamps.BeginPass(slot->commandBuffer, node.GetProfile());
                     lRenderPass = node(slot->commandBuffer, slot->cycle, gpu);
                     subpassIndex = 0;
                 },
@@ -157,15 +176,20 @@ namespace skyline::gpu::interconnect {
                 [&](RenderPassEndNode &node) {
                     TRACE_EVENT_INSTANT("gpu", "RenderPassEndNode");
                     node(slot->commandBuffer, slot->cycle, gpu);
+                    slot->passTimestamps.EndPass(slot->commandBuffer);
                 },
             }, node);
             #undef NODE
         }
 
+        slot->timestamps.End(slot->commandBuffer);
         slot->commandBuffer.end();
+        }
         slot->ready = false;
 
         gpu.scheduler.SubmitCommandBuffer(slot->commandBuffer, slot->cycle);
+        slot->timestamps.Submitted();
+        slot->passTimestamps.Submitted();
 
         slot->nodes.clear();
         slot->allocator.Reset();
@@ -186,15 +210,25 @@ namespace skyline::gpu::interconnect {
         if (int result{pthread_setname_np(pthread_self(), "Sky-CmdRecord")})
             LOGW("Failed to set the thread name: {}", strerror(result));
         AsyncLogger::UpdateTag();
+        if (*state.settings->recordThreadAffinity
+#ifdef STRATO_PIN_RECORD_THREAD
+            || true
+#endif
+        )
+            LOGI("Experimental recording affinity applied: {}", performance::PreferFastAllowedCores());
+        performance::RecordPerformanceHint hint{*state.settings->recordPerformanceHint};
+        LOGI("Recording ADPF session active: {}", hint.Active());
 
         try {
-            incoming.Process([this, renderDocApi, &gpu](Slot *slot) {
+            incoming.Process([this, renderDocApi, &gpu, &hint](Slot *slot) {
                 idle = false;
                 VkInstance instance{*gpu.vkInstance};
                 if (renderDocApi && slot->capture)
                     renderDocApi->StartFrameCapture(RENDERDOC_DEVICEPOINTER_FROM_VKINSTANCE(instance), nullptr);
 
+                const auto started = std::chrono::steady_clock::now();
                 ProcessSlot(slot);
+                hint.Report(std::chrono::steady_clock::now() - started);
 
                 if (renderDocApi && slot->capture)
                     renderDocApi->EndFrameCapture(RENDERDOC_DEVICEPOINTER_FROM_VKINSTANCE(instance), nullptr);
@@ -530,7 +564,7 @@ namespace skyline::gpu::interconnect {
 
     void CommandExecutor::AddClearColorSubpass(TextureView *attachment, const vk::ClearColorValue &value) {
         bool gotoNext{CreateRenderPassWithSubpass(vk::Rect2D{.extent = attachment->texture->dimensions}, {}, {}, attachment, nullptr)};
-        if (renderPass->ClearColorAttachment(0, value, gpu)) {
+        if (&slot->nodes.back() == &*renderPassIt && renderPass->ClearColorAttachment(0, value, gpu)) {
             if (gotoNext)
                 slot->nodes.emplace_back(std::in_place_type_t<node::NextSubpassNode>());
         } else {
@@ -555,7 +589,7 @@ namespace skyline::gpu::interconnect {
 
     void CommandExecutor::AddClearDepthStencilSubpass(TextureView *attachment, const vk::ClearDepthStencilValue &value) {
         bool gotoNext{CreateRenderPassWithSubpass(vk::Rect2D{.extent = attachment->texture->dimensions}, {}, {}, {}, attachment)};
-        if (renderPass->ClearDepthStencilAttachment(value, gpu)) {
+        if (&slot->nodes.back() == &*renderPassIt && renderPass->ClearDepthStencilAttachment(value, attachment->range.aspectMask, gpu)) {
             if (gotoNext)
                 slot->nodes.emplace_back(std::in_place_type_t<node::NextSubpassNode>());
         } else {
@@ -575,6 +609,39 @@ namespace skyline::gpu::interconnect {
             else
                 slot->nodes.emplace_back(std::in_place_type_t<node::SubpassFunctionNode>(), function);
         }
+    }
+
+    bool CommandExecutor::MergeFullClearsEnabled() const {
+        return *state.settings->mergeFullClears;
+    }
+
+    void CommandExecutor::AddClearColorDepthSubpass(TextureView *color, TextureView *depth,
+                                                    const vk::ClearColorValue &colorValue, const vk::ClearDepthStencilValue &depthValue) {
+        const vk::Rect2D area{.extent = color->texture->dimensions};
+        bool gotoNext{CreateRenderPassWithSubpass(area, {}, {}, color, depth)};
+        const bool pristine = &slot->nodes.back() == &*renderPassIt;
+        boost::container::small_vector<vk::ClearAttachment, 2> clear;
+        if (!pristine || !renderPass->ClearColorAttachment(0, colorValue, gpu))
+            clear.push_back(vk::ClearAttachment{
+                .aspectMask = vk::ImageAspectFlagBits::eColor, .colorAttachment = 0, .clearValue = colorValue,
+            });
+        if (!pristine || !renderPass->ClearDepthStencilAttachment(depthValue, depth->range.aspectMask, gpu))
+            clear.push_back(vk::ClearAttachment{
+                .aspectMask = depth->range.aspectMask, .clearValue = depthValue,
+            });
+        if (clear.empty()) {
+            if (gotoNext)
+                slot->nodes.emplace_back(std::in_place_type_t<node::NextSubpassNode>());
+        } else {
+            auto function{[area, clear](vk::raii::CommandBuffer &commandBuffer, const std::shared_ptr<FenceCycle> &, GPU &, vk::RenderPass, u32) {
+                commandBuffer.clearAttachments(clear, vk::ClearRect{.rect = area, .baseArrayLayer = 0, .layerCount = 1});
+            }};
+            if (gotoNext)
+                slot->nodes.emplace_back(std::in_place_type_t<node::NextSubpassFunctionNode>(), function);
+            else
+                slot->nodes.emplace_back(std::in_place_type_t<node::SubpassFunctionNode>(), function);
+        }
+        diagnostics::RecordCommand(diagnostics::Command::CombinedClear);
     }
 
     void CommandExecutor::AddFlushCallback(std::function<void()> &&callback) {
@@ -622,9 +689,10 @@ namespace skyline::gpu::interconnect {
             // We need this barrier here to ensure that resources are in the state we expect them to be in, we shouldn't overwrite resources while prior commands might still be using them or read from them while they might be modified by prior commands
             RecordFullBarrier(slot->commandBuffer);
 
+            bool recordedTextureUpload{};
             boost::container::small_vector<FenceCycle *, 8> chainedCycles;
             for (const auto &texture : ranges::views::concat(attachedTextures, preserveAttachedTextures)) {
-                texture->SynchronizeHostInline(slot->commandBuffer, cycle, true);
+                recordedTextureUpload |= texture->SynchronizeHostInline(slot->commandBuffer, cycle, true);
                 // We don't need to attach the Texture to the cycle as a TextureView will already be attached
                 if (ranges::find(chainedCycles, texture->cycle.get()) == chainedCycles.end()) {
                     cycle->ChainCycle(texture->cycle);
@@ -635,9 +703,32 @@ namespace skyline::gpu::interconnect {
                 texture->UpdateRenderPassUsage(0, texture::RenderPassUsage::None);
             }
 
-            // With no attached textures there were no texture sync commands between the barriers.
-            if (!attachedTextures.empty() || !preserveAttachedTextures.empty())
+            // Only recorded staging copies require a second GPU dependency.
+            // Keep the first full barrier for prior resource reads/writes.
+            if (!*state.settings->selectiveUploadBarriers) {
                 RecordFullBarrier(slot->commandBuffer);
+            } else if (recordedTextureUpload) {
+                diagnostics::RecordCommand(diagnostics::Command::UploadBarrier);
+                if (gpu.traits.supportsSynchronization2) {
+                    const vk::MemoryBarrier2KHR barrier{
+                        .srcStageMask = vk::PipelineStageFlagBits2KHR::eCopy,
+                        .srcAccessMask = vk::AccessFlagBits2KHR::eTransferWrite,
+                        .dstStageMask = vk::PipelineStageFlagBits2KHR::eAllCommands,
+                        .dstAccessMask = vk::AccessFlagBits2KHR::eMemoryRead | vk::AccessFlagBits2KHR::eMemoryWrite,
+                    };
+                    slot->commandBuffer.pipelineBarrier2KHR(vk::DependencyInfoKHR{
+                        .memoryBarrierCount = 1,
+                        .pMemoryBarriers = &barrier,
+                    });
+                } else
+                slot->commandBuffer.pipelineBarrier(
+                    vk::PipelineStageFlagBits::eTransfer, vk::PipelineStageFlagBits::eAllCommands, {}, vk::MemoryBarrier{
+                        .srcAccessMask = vk::AccessFlagBits::eTransferWrite,
+                        .dstAccessMask = vk::AccessFlagBits::eMemoryRead | vk::AccessFlagBits::eMemoryWrite,
+                    }, {}, {});
+            } else {
+                diagnostics::RecordCommand(diagnostics::Command::SkippedUploadBarrier);
+            }
         }
 
         for (const auto &attachedBuffer : ranges::views::concat(attachedBuffers, preserveAttachedBuffers)) {

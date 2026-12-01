@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright © 2020 Skyline Team and Contributors (https://github.com/skyline-emu/)
 
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include "vulkan_wrapper.h"
+#include <android/log.h>
 #include <android/native_window_jni.h>
 #include <android/choreographer.h>
 #include <common/settings.h>
@@ -52,12 +57,20 @@ namespace skyline::gpu {
 
     void PresentationEngine::ChoreographerCallback(int64_t frameTimeNanos, PresentationEngine *engine) {
         // If the duration of this cycle deviates by ±0.5ms from the current refresh cycle duration then we reevaluate it
-        i64 cycleLength{frameTimeNanos - engine->lastChoreographerTime};
-        if (std::abs(cycleLength - engine->refreshCycleDuration) > (constant::NsInMillisecond / 2)) {
-            if (engine->window)
-                engine->window->perform(engine->window, NATIVE_WINDOW_GET_REFRESH_CYCLE_DURATION, &engine->refreshCycleDuration);
-            else
-                engine->refreshCycleDuration = cycleLength;
+        const i64 previous = engine->lastChoreographerTime.load(std::memory_order_relaxed);
+        const i64 cycleLength = frameTimeNanos - previous;
+        const i64 refresh = engine->refreshCycleDuration.load(std::memory_order_relaxed);
+        if (previous && std::abs(cycleLength - refresh) > (constant::NsInMillisecond / 2)) {
+            // Never block vsync on presentation or dereference a changing surface.
+            std::unique_lock lock{engine->mutex, std::try_to_lock};
+            if (lock.owns_lock() && engine->window) {
+                i64 measured{};
+                if (!engine->window->perform(engine->window, NATIVE_WINDOW_GET_REFRESH_CYCLE_DURATION, &measured) &&
+                    measured >= 2'000'000 && measured <= 50'000'000)
+                    engine->refreshCycleDuration.store(measured, std::memory_order_relaxed);
+            } else if (lock.owns_lock() && cycleLength >= 2'000'000 && cycleLength <= 50'000'000) {
+                engine->refreshCycleDuration.store(cycleLength, std::memory_order_relaxed);
+            }
         }
 
         // Record the current cycle's timestamp and signal the V-Sync event to notify the game that a frame has been displayed
@@ -94,19 +107,38 @@ namespace skyline::gpu {
     }
 
     void PresentationEngine::PresentFrame(const PresentableFrame &frame) {
+        using Clock = std::chrono::steady_clock;
+        auto ms = [](Clock::duration d) {
+            return std::chrono::duration<double, std::milli>(d).count();
+        };
+        const auto frameBegin = Clock::now();
+        if (frame.queuedAt != Clock::time_point{})
+            diagnostics::RecordStage(diagnostics::Stage::PresentQueueAge, std::chrono::duration_cast<std::chrono::nanoseconds>(frameBegin - frame.queuedAt).count());
+        struct FrameStats {
+            Clock::time_point windowBegin{};
+            Clock::time_point previousEnd{};
+            unsigned frames{};
+            double surface{}, guest{}, host{}, acquire{}, sync{}, copy{}, present{}, total{}, gap{}, maxInterval{}, presentSetup{}, presentLock{}, presentCall{};
+            unsigned nativePaced{};
+        };
+        // PresentFrame runs on the presentation thread; no locks or I/O per sample.
+        static thread_local FrameStats stats;
+        if (!stats.frames)
+            stats.windowBegin = stats.previousEnd == Clock::time_point{} ? frameBegin : stats.previousEnd;
         std::unique_lock lock(mutex);
         surfaceCondition.wait(lock, [this]() { return vkSurface.has_value(); });
+        const auto surfaceReady = Clock::now();
 
         {
             TRACE_EVENT("gpu", "PresentGuestFenceWait");
             frame.fence.Wait(state.soc->host1x);
         }
 
+        const auto guestReady = Clock::now();
         std::scoped_lock textureLock(*frame.textureView);
 
         auto texture{frame.textureView->texture};
-        const bool recreateSwapchain{!vkSwapchain || frame.textureView->format != swapchainFormat || texture->dimensions != swapchainExtent};
-        if (recreateSwapchain)
+        if (frame.textureView->format != swapchainFormat || texture->dimensions != swapchainExtent)
             UpdateSwapchain(frame.textureView->format, texture->dimensions);
 
         int result;
@@ -122,11 +154,9 @@ namespace skyline::gpu {
             windowScalingMode = frame.scalingMode;
         }
 
-        if (recreateSwapchain || frame.transform != windowTransform) {
-            if ((result = window->perform(window, NATIVE_WINDOW_SET_BUFFERS_TRANSFORM, static_cast<i32>(frame.transform))))
-                throw exception("Setting the buffer transform to '{}' failed with {}", ToString(frame.transform), result);
-            windowTransform = frame.transform;
-        }
+        if ((result = window->perform(window, NATIVE_WINDOW_SET_BUFFERS_TRANSFORM, static_cast<i32>(frame.transform))))
+            throw exception("Setting the buffer transform to '{}' failed with {}", ToString(frame.transform), result);
+        windowTransform = frame.transform;
 
         auto &acquireSemaphore{acquireSemaphores[frameIndex]};
         auto &frameFence{frameFences[frameIndex]};
@@ -135,22 +165,25 @@ namespace skyline::gpu {
             frameFence->Wait();
         }
 
+        const auto hostReady = Clock::now();
         frameIndex = (frameIndex + 1) % swapchainImageCount;
 
         std::pair<vk::Result, u32> nextImage;
-        while (nextImage = vkSwapchain->acquireNextImage(std::numeric_limits<u64>::max(), *acquireSemaphore, {}), nextImage.first != vk::Result::eSuccess) [[unlikely]] {
-            if (nextImage.first == vk::Result::eSuboptimalKHR)
-                surfaceCondition.wait(lock, [this]() { return vkSurface.has_value(); });
-            else
-                throw exception("vkAcquireNextImageKHR returned an unhandled result '{}'", vk::to_string(nextImage.first));
-        }
+        nextImage = vkSwapchain->acquireNextImage(std::numeric_limits<u64>::max(), *acquireSemaphore, {});
+        // SUBOPTIMAL still acquires an image and signals the semaphore.
+        // Reacquiring with the same semaphore violates its lifetime rules.
+        if (nextImage.first != vk::Result::eSuccess && nextImage.first != vk::Result::eSuboptimalKHR)
+            throw exception("vkAcquireNextImageKHR returned an unhandled result '{}'", vk::to_string(nextImage.first));
 
+        const auto imageReady = Clock::now();
         auto &nextImageTexture{images.at(nextImage.second)};
         auto &presentSemaphore{presentSemaphores[nextImage.second]};
 
+        auto syncReady = imageReady;
         {
             TRACE_EVENT("gpu", "PresentTextureCopy");
             texture->SynchronizeHost();
+            syncReady = Clock::now();
             nextImageTexture->CopyFrom(texture, *acquireSemaphore, *presentSemaphore, swapchainFormat, vk::ImageSubresourceRange{
                 .aspectMask = vk::ImageAspectFlagBits::eColor,
                 .levelCount = 1,
@@ -158,6 +191,7 @@ namespace skyline::gpu {
             });
         }
 
+        const auto copyReady = Clock::now();
         frameFence = nextImageTexture->cycle;
 
         auto getMonotonicNsNow{[]() -> i64 {
@@ -180,15 +214,19 @@ namespace skyline::gpu {
             }
         }
 
-        if (frame.swapInterval) {
+        const bool nativePaced = *state.settings->nativeFifoPacing &&
+            !*state.settings->disableFrameThrottling && frame.swapInterval == 1 && !frame.timestamp;
+        if (frame.swapInterval && !nativePaced) {
+            const i64 refresh = refreshCycleDuration.load(std::memory_order_relaxed);
+            const i64 choreographerTime = lastChoreographerTime.load(std::memory_order_relaxed);
             // If we have a swap interval, we have to adjust the timestamp to emulate the swap interval
-            i64 lastFramePresentTime{util::AlignUpNpot(windowLastTimestamp, refreshCycleDuration)};
-            if (lastFramePresentTime > lastChoreographerTime)
+            i64 lastFramePresentTime{util::AlignUpNpot(windowLastTimestamp, refresh)};
+            if (lastFramePresentTime > choreographerTime)
                 // If the last frame was presented after the last choreographer callback, calculate the new frame's timestamp relative to it
-                timestamp = std::max(timestamp, lastFramePresentTime + (refreshCycleDuration * frame.swapInterval));
+                timestamp = std::max(timestamp, lastFramePresentTime + (refresh * frame.swapInterval));
             else
                 // If there has been a choreographer callback since the last frame, calculate the new frame's timestamp relative to it
-                timestamp = std::max(timestamp, lastChoreographerTime + (2 * refreshCycleDuration * frame.swapInterval));
+                timestamp = std::max(timestamp, choreographerTime + (2 * refresh * frame.swapInterval));
         }
 
         i64 lastTimestamp{std::exchange(windowLastTimestamp, timestamp)};
@@ -203,8 +241,12 @@ namespace skyline::gpu {
         if ((result = window->perform(window, NATIVE_WINDOW_GET_NEXT_FRAME_ID, &frameId)))
             throw exception("Retrieving the next frame's ID failed with {}", result);
 
+        const auto presentSetupDone = Clock::now();
+        auto presentLockDone = presentSetupDone;
         {
             std::scoped_lock queueLock{gpu.queueMutex};
+            presentLockDone = Clock::now();
+            diagnostics::RecordCommand(diagnostics::Command::Present);
             std::ignore = gpu.vkQueue.presentKHR(vk::PresentInfoKHR{
                 .swapchainCount = 1,
                 .pSwapchains = &**vkSwapchain,
@@ -214,8 +256,45 @@ namespace skyline::gpu {
             }); // We don't care about suboptimal images as they are caused by not respecting the transform hint, we handle transformations externally
         }
 
-        timestamp = (timestamp && !*state.settings->disableFrameThrottling) ? timestamp : getMonotonicNsNow(); // We tie FPS to the submission time rather than presentation timestamp, if we don't have the presentation timestamp available or if frame throttling is disabled as we want the maximum measured FPS to not be restricted to the refresh rate
-        if (frameTimestamp) {
+        const auto frameEnd = Clock::now();
+        const double gap = stats.previousEnd == Clock::time_point{} ? 0.0 : ms(frameBegin - stats.previousEnd);
+        const double total = ms(frameEnd - frameBegin);
+        stats.previousEnd = frameEnd;
+        stats.frames++;
+        stats.surface += ms(surfaceReady - frameBegin);
+        stats.guest += ms(guestReady - surfaceReady);
+        stats.host += ms(hostReady - guestReady);
+        stats.acquire += ms(imageReady - hostReady);
+        stats.sync += ms(syncReady - imageReady);
+        stats.copy += ms(copyReady - syncReady);
+        stats.present += ms(frameEnd - copyReady);
+        stats.presentSetup += ms(presentSetupDone - copyReady);
+        stats.presentLock += ms(presentLockDone - presentSetupDone);
+        stats.presentCall += ms(frameEnd - presentLockDone);
+        stats.nativePaced += nativePaced;
+        stats.total += total;
+        stats.gap += gap;
+        stats.maxInterval = std::max(stats.maxInterval, gap + total);
+        const double elapsed = ms(frameEnd - stats.windowBegin);
+        if (elapsed >= 2000.0) {
+            const double n = stats.frames;
+            char sample[768];
+            std::snprintf(sample, sizeof(sample),
+                "frames=%u submit_fps=%.2f size=%ux%u surface_ms=%.2f guest_fence_ms=%.2f host_setup_fence_ms=%.2f acquire_ms=%.2f sync_host_ms=%.2f copy_submit_ms=%.2f present_setup_queue_ms=%.2f total_ms=%.2f gap_ms=%.2f max_interval_ms=%.2f present_setup_ms=%.2f present_lock_ms=%.2f present_call_ms=%.2f native_fifo_frames=%u",
+                stats.frames, n * 1000.0 / elapsed,
+                static_cast<unsigned>(texture->dimensions.width), static_cast<unsigned>(texture->dimensions.height),
+                stats.surface/n, stats.guest/n, stats.host/n, stats.acquire/n, stats.sync/n,
+                stats.copy/n, stats.present/n, stats.total/n, stats.gap/n, stats.maxInterval,
+                stats.presentSetup/n, stats.presentLock/n, stats.presentCall/n, stats.nativePaced);
+            diagnostics::WriteFrameSample(sample, stats.frames);
+            __android_log_write(ANDROID_LOG_INFO, "StratoFrame", sample);
+            // Keep the last completion for the next window's inter-frame gap.
+            stats = FrameStats{};
+            stats.previousEnd = frameEnd;
+        }
+
+        timestamp = (timestamp > 0 && !*state.settings->disableFrameThrottling) ? timestamp : getMonotonicNsNow(); // We tie FPS to the submission time rather than presentation timestamp, if we don't have the presentation timestamp available or if frame throttling is disabled as we want the maximum measured FPS to not be restricted to the refresh rate
+        if (frameTimestamp && timestamp > frameTimestamp) {
             i64 sampleWeight{Fps ? Fps : 1}; //!< The weight of each sample in calculating the average, we want to roughly average the past second
 
             auto weightedAverage{[](auto weight, auto previousAverage, auto current) {
@@ -246,12 +325,14 @@ namespace skyline::gpu {
         AsyncLogger::UpdateTag();
 
         try {
-            presentQueue.Process([this](const PresentableFrame &frame) {
+            while (true) {
+                // Pop releases the queue lock before any GPU fence or Binder wait.
+                auto frame = presentQueue.Pop();
                 PresentFrame(frame);
                 frame.presentCallback(); // We're calling the callback here as it's outside of all the locks in PresentFrame
                 skipSignal = true;
                 vsyncEvent->Signal();
-            }, [] {});
+            }
         } catch (const signal::SignalException &e) {
             LOGE("{}\nStack Trace:{}", e.what(), state.loader->GetStackTrace(e.frames));
             if (state.process)
@@ -389,7 +470,7 @@ namespace skyline::gpu {
             if (windowScalingMode != NativeWindowScalingMode::ScaleToWindow && (result = window->perform(window, NATIVE_WINDOW_SET_SCALING_MODE, static_cast<i32>(windowScalingMode))))
                 throw exception("Setting the layer scaling mode to '{}' failed with {}", ToString(windowScalingMode), result);
 
-            if ((result = window->perform(window, NATIVE_WINDOW_SET_BUFFERS_TRANSFORM, static_cast<i32>(windowTransform))))
+            if (windowTransform != NativeWindowTransform::Identity && (result = window->perform(window, NATIVE_WINDOW_SET_BUFFERS_TRANSFORM, static_cast<i32>(windowTransform))))
                 throw exception("Setting the buffer transform to '{}' failed with {}", ToString(windowTransform), result);
 
             if ((result = window->perform(window, NATIVE_WINDOW_ENABLE_FRAME_TIMESTAMPS, true)))
@@ -409,6 +490,7 @@ namespace skyline::gpu {
             surfaceCondition.wait(lock, [this] { return vkSurface.has_value(); });
         }
 
+        diagnostics::ScopedStage enqueueTimer{diagnostics::Stage::PresentEnqueue};
         presentQueue.Push(PresentableFrame{
             texture,
             fence,
@@ -418,7 +500,8 @@ namespace skyline::gpu {
             nextFrameId,
             crop,
             scalingMode,
-            transform
+            transform,
+            std::chrono::steady_clock::now()
         });
 
         return nextFrameId++;

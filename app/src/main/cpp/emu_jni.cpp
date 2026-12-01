@@ -2,6 +2,10 @@
 // Copyright © 2020 Skyline Team and Contributors (https://github.com/skyline-emu/)
 
 #include <csignal>
+#ifdef STRATO_PGO_GENERATE
+extern "C" void __llvm_profile_set_filename(const char *);
+extern "C" int __llvm_profile_write_file(void);
+#endif
 #include <pthread.h>
 #include <android/asset_manager_jni.h>
 #include <sys/system_properties.h>
@@ -80,6 +84,10 @@ extern "C" JNIEXPORT void Java_org_stratoemu_strato_EmulationActivity_executeApp
     skyline::JniString publicAppFilesPath(env, publicAppFilesPathJstring);
 
     skyline::AsyncLogger::Initialize(*settings->logLevel, publicAppFilesPath + "logs/emulation.log");
+#ifdef STRATO_PGO_GENERATE
+    const auto profilePath = publicAppFilesPath + "logs/strato-%p.profraw";
+    __llvm_profile_set_filename(profilePath.c_str());
+#endif
 
     auto start{std::chrono::steady_clock::now()};
 
@@ -130,6 +138,10 @@ extern "C" JNIEXPORT void Java_org_stratoemu_strato_EmulationActivity_executeApp
     auto end{std::chrono::steady_clock::now()};
     LOGINF("Emulation has ended in {}ms", std::chrono::duration_cast<std::chrono::milliseconds>(end - start).count());
 
+#ifdef STRATO_PGO_GENERATE
+    if (__llvm_profile_write_file() != 0)
+        LOGW("Failed to export LLVM training profile");
+#endif
     skyline::AsyncLogger::Finalize(true);
     close(romFd);
 }

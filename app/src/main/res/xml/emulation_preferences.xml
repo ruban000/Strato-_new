@@ -148,6 +148,53 @@
             app:title="@string/free_guest_texture_memory" />
         <SwitchPreferenceCompat
             android:defaultValue="false"
+            android:summary="Opt-in A/B profiles for Cuphead and FighterZ. Only affects the current session."
+            app:key="use_measured_game_profile"
+            app:title="Experimental game profile" />
+        <SwitchPreferenceCompat
+            android:defaultValue="false"
+            android:summary="Let FIFO pace ordinary one-refresh frames without extra synthetic Android timestamps. Guest timestamps and longer swap intervals are preserved."
+            app:key="native_fifo_pacing"
+            app:title="Native FIFO pacing" />
+        <SwitchPreferenceCompat
+            android:defaultValue="true"
+            app:key="selective_upload_barriers"
+            app:title="Selective upload barriers" />
+        <SwitchPreferenceCompat
+            android:defaultValue="true"
+            app:key="merge_full_clears"
+            app:title="Merge independent full clears" />
+        <SwitchPreferenceCompat
+            android:defaultValue="false"
+            android:summary="Prefer the fastest allowed CPU cores for Vulkan command recording. Restart emulation."
+            app:key="record_thread_affinity"
+            app:title="Recording thread affinity (experimental)" />
+        <SwitchPreferenceCompat
+            android:defaultValue="false"
+            android:summary="Report active emulation to the Android game service; the OS chooses its performance mode."
+            app:key="report_android_game_state"
+            app:title="Android Game State (experimental)" />
+        <SwitchPreferenceCompat
+            android:defaultValue="false"
+            android:summary="Use Android performance hints for the recording thread if supported. Restart emulation."
+            app:key="record_performance_hint"
+            app:title="Android performance hints (experimental)" />
+        <SwitchPreferenceCompat
+            android:defaultValue="false"
+            android:summary="Experimental 32-bit color format lists. Restart emulation."
+            app:key="use_mutable_format_list"
+            app:title="Mutable image format lists (experimental)" />
+        <SwitchPreferenceCompat
+            android:defaultValue="false"
+            android:summary="Use synchronization2 for texture uploads if supported. Restart emulation."
+            app:key="use_synchronization2"
+            app:title="Synchronization2 (experimental)" />
+        <SwitchPreferenceCompat
+            android:defaultValue="true"
+            app:key="sample_render_passes"
+            app:title="Sample individual renderpasses" />
+        <SwitchPreferenceCompat
+            android:defaultValue="false"
             app:key="low_cost_texture_filtering"
             app:title="@string/low_cost_texture_filtering"
             android:summary="@string/low_cost_texture_filtering_desc" />

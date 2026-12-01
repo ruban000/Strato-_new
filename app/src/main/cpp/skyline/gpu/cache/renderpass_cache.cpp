@@ -117,8 +117,7 @@ namespace skyline::gpu::cache {
 
             hashReferences(subpass.pInputAttachments, subpass.inputAttachmentCount);
             hashReferences(subpass.pColorAttachments, subpass.colorAttachmentCount);
-            if (subpass.pResolveAttachments)
-                hashReferences(subpass.pResolveAttachments, subpass.colorAttachmentCount);
+            hashReferences(subpass.pResolveAttachments, subpass.pResolveAttachments ? subpass.colorAttachmentCount : 0);
 
             HASH(subpass.pDepthStencilAttachment != nullptr);
             if (subpass.pDepthStencilAttachment) {
@@ -172,7 +171,7 @@ namespace skyline::gpu::cache {
 
             RETF(subpass.depthStencilAttachment.has_value() != (vkSubpass->pDepthStencilAttachment != nullptr))
             if (subpass.depthStencilAttachment)
-                RETF(subpass.depthStencilAttachment->attachment != vkSubpass->pDepthStencilAttachment->attachment &&
+                RETF(subpass.depthStencilAttachment->attachment != vkSubpass->pDepthStencilAttachment->attachment ||
                     subpass.depthStencilAttachment->layout != vkSubpass->pDepthStencilAttachment->layout)
 
             RETARRNEQ(subpass.preserveAttachments, vkSubpass->pPreserveAttachments, vkSubpass->preserveAttachmentCount)

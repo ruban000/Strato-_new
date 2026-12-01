@@ -58,6 +58,8 @@ namespace skyline::gpu {
       private:
         GPU &gpu;
         vk::raii::PipelineCache vkPipelineCache; //!< A Vulkan Pipeline Cache which stores all unique graphics pipelines
+        std::mutex cacheSaveMutex;
+        std::atomic<unsigned> completedSinceSave{};
         BS::thread_pool pool;
         std::string pipelineCacheDir;
         std::function<void()> compilationCallback;
@@ -128,6 +130,7 @@ namespace skyline::gpu {
 
       public:
         GraphicsPipelineAssembler(GPU &gpu, std::string_view pipelineCacheDir);
+        ~GraphicsPipelineAssembler();
 
         struct CompiledPipeline {
             vk::raii::DescriptorSetLayout descriptorSetLayout;
