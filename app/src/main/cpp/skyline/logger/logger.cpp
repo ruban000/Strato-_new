@@ -79,6 +79,9 @@ namespace skyline {
         std::ofstream gpuLogFile; //!< Compact shareable GPU diagnostics
         size_t gpuLogBytes{};
         bool gpuLogTruncated{};
+        size_t gpuTraceCount{};
+        size_t gpuWarningCount{};
+        size_t gpuErrorCount{};
         static constexpr size_t GpuLogMaxBytes{128 * 1024};
         log_time_point start; //!< A time point when the logger was started, used as the base for all log timestamps
         std::atomic<log_time_point> stop; //!< A time point when the logger was stopped, used by the writer thread to know when to stop
@@ -146,6 +149,15 @@ namespace skyline {
 
                 if (message.time > stopTime)
                     break;
+            }
+            if (gpuLogFile.is_open()) {
+                std::scoped_lock lock{fileMutex};
+                gpuLogFile << "\n===== GPU DIAGNOSTIC SUMMARY =====\n"
+                           << "GPU trace entries: " << gpuTraceCount << "\n"
+                           << "Warnings: " << gpuWarningCount << "\n"
+                           << "Errors: " << gpuErrorCount << "\n"
+                           << "Full log: emulation.log\n";
+                gpuLogFile.flush();
             }
         }
 
@@ -221,6 +233,12 @@ namespace skyline {
 
             constexpr std::array<const char *, 5> levelTag{"VERBOSE", "DEBUG", "INFO", "WARNING", "ERROR"};
             std::scoped_lock lock{fileMutex};
+            if (message.str.find("GPU trace:") != std::string::npos)
+                ++gpuTraceCount;
+            if (message.level == LogLevel::Warning)
+                ++gpuWarningCount;
+            if (message.level == LogLevel::Error)
+                ++gpuErrorCount;
             auto line{fmt::format("{:7} | {:>10} | {:^15} | {}\n",
                 levelTag[static_cast<u32>(message.level)],
                 duration_cast<microseconds>(message.time - start).count(),
