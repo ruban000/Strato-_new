@@ -39,7 +39,6 @@ namespace skyline::gpu::diagnostics {
         Counter maxRenderExtent{}, renderPixels{};
         std::atomic_flag sampleLock = ATOMIC_FLAG_INIT;
         std::atomic<uint64_t> lastPeriodicSampleNs{};
-        void MaybeWritePeriodicSample();
         uint64_t Take(Counter &counter) { return counter.exchange(0, std::memory_order_relaxed); }
         void Add(Counter &counter, uint64_t n = 1) { counter.fetch_add(n, std::memory_order_relaxed); }
         uint64_t Elapsed(Clock::time_point start) {
@@ -147,6 +146,8 @@ namespace skyline::gpu::diagnostics {
             return original;
         }
     }
+
+    void MaybeWritePeriodicSample();
 
     PFN_vkGetInstanceProcAddr Install(PFN_vkGetInstanceProcAddr original, const std::string &reportPath) {
         if (!original) return original;
