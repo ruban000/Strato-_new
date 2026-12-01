@@ -371,6 +371,16 @@ namespace skyline::gpu::interconnect {
             !ranges::all_of(outputAttachmentViews, [this] (auto view) { return !view || view->texture->ValidateRenderPassUsage(renderPassIndex, texture::RenderPassUsage::RenderTarget); }) ||
             !ranges::all_of(sampledImages, [this] (auto view) { return view->texture->ValidateRenderPassUsage(renderPassIndex, texture::RenderPassUsage::Sampled); })};
 
+        static u32 gpuTraceRenderPassDecisionCount{};
+        if (gpuTraceRenderPassDecisionCount < 24) {
+            auto colorCount{ranges::count_if(colorAttachments, [](auto view) { return view != nullptr; })};
+            auto sampledCount{ranges::count_if(sampledImages, [](auto view) { return view != nullptr; })};
+            LOGI("GPU trace: render-pass decision #{} (split: {}, active: {}, area: {}x{}, colors: {}, sampled: {}, depth: {}, nodes: {})",
+                 ++gpuTraceRenderPassDecisionCount, splitRenderPass, static_cast<bool>(renderPass),
+                 renderArea.extent.width, renderArea.extent.height, colorCount, sampledCount,
+                 depthStencilAttachment != nullptr, slot->nodes.size());
+        }
+
         bool gotoNext{};
         if (splitRenderPass) {
             // We need to create a render pass if one doesn't already exist or the current one isn't compatible
@@ -383,6 +393,10 @@ namespace skyline::gpu::interconnect {
             renderPassIt = std::prev(slot->nodes.end());
             addSubpass();
             subpassCount = 1;
+            static u32 gpuTraceRenderPassCreatedCount{};
+            if (gpuTraceRenderPassCreatedCount < 24)
+                LOGI("GPU trace: Vulkan render-pass node created #{} (area: {}x{}, node count: {})",
+                     ++gpuTraceRenderPassCreatedCount, renderArea.extent.width, renderArea.extent.height, slot->nodes.size());
         } else if (!attachmentsMatch) {
             // The last subpass had different attachments, so we need to create a new one
             addSubpass();
@@ -493,6 +507,10 @@ namespace skyline::gpu::interconnect {
 
     void CommandExecutor::AddSubpass(std::function<void(vk::raii::CommandBuffer &, const std::shared_ptr<FenceCycle> &, GPU &, vk::RenderPass, u32)> &&function, vk::Rect2D renderArea, span<TextureView *> sampledImages, span<TextureView *> inputAttachments, span<TextureView *> colorAttachments, TextureView *depthStencilAttachment, bool noSubpassCreation, vk::PipelineStageFlags srcStageMask, vk::PipelineStageFlags dstStageMask) {
         bool gotoNext{CreateRenderPassWithSubpass(renderArea, sampledImages, inputAttachments, colorAttachments, depthStencilAttachment ? &*depthStencilAttachment : nullptr, noSubpassCreation, srcStageMask, dstStageMask)};
+        static u32 gpuTraceSubpassQueuedCount{};
+        if (gpuTraceSubpassQueuedCount < 24)
+            LOGI("GPU trace: Vulkan subpass queued #{} (next subpass: {}, nodes before: {}, area: {}x{})",
+                 ++gpuTraceSubpassQueuedCount, gotoNext, slot->nodes.size(), renderArea.extent.width, renderArea.extent.height);
         if (gotoNext)
             slot->nodes.emplace_back(std::in_place_type_t<node::NextSubpassFunctionNode>(), std::forward<decltype(function)>(function));
         else
@@ -675,11 +693,11 @@ namespace skyline::gpu::interconnect {
 
         executionTag = AllocateTag();
 
-        static bool loggedFirstExecutorSubmitState{};
-        if (!loggedFirstExecutorSubmitState) {
-            LOGI("GPU trace: CommandExecutor::Submit state (nodes: {}, pending post-render-pass nodes: {}, render pass active: {})",
-                 slot->nodes.size(), slot->pendingPostRenderPassNodes.size(), static_cast<bool>(renderPass));
-            loggedFirstExecutorSubmitState = true;
+        static u32 gpuTraceExecutorSubmitCount{};
+        if (gpuTraceExecutorSubmitCount < 24) {
+            LOGI("GPU trace: CommandExecutor::Submit #{} (nodes: {}, pending post-render-pass nodes: {}, render pass active: {}, submission number: {})",
+                 ++gpuTraceExecutorSubmitCount, slot->nodes.size(), slot->pendingPostRenderPassNodes.size(),
+                 static_cast<bool>(renderPass), submissionNumber);
         }
 
         // Ensure all pushed callbacks wait for the submission to have finished GPU execution
