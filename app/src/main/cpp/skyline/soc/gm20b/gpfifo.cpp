@@ -250,6 +250,19 @@ namespace skyline::soc::gm20b {
 
             PushBufferMethodHeader methodHeader{.raw = *entry};
 
+            // Log the first pushbuffer method headers to identify which guest GPU methods
+            // are being dispatched before the command executor receives an empty batch.
+            static u32 loggedPushBufferMethodHeaders{};
+            if (loggedPushBufferMethodHeaders < 12) {
+                LOGI("GPU trace: Pushbuffer method header #{} (raw: 0x{:08X}, method: 0x{:03X}, subchannel: {}, secOp: {}, count/immediate: {})",
+                     loggedPushBufferMethodHeaders + 1, methodHeader.raw, methodHeader.methodAddress,
+                     static_cast<u32>(methodHeader.methodSubChannel), static_cast<u32>(methodHeader.secOp),
+                     methodHeader.secOp == PushBufferMethodHeader::SecOp::ImmdDataMethod
+                         ? static_cast<u32>(methodHeader.immdData)
+                         : static_cast<u32>(methodHeader.methodCount));
+                loggedPushBufferMethodHeaders++;
+            }
+
             // Needed in order to check for methods split across multiple GpEntries
             ssize_t remainingEntries{std::distance(entry, pushBuffer.end()) - 1};
 
