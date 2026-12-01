@@ -90,6 +90,13 @@ namespace skyline::soc::gm20b {
         thread(std::thread(&ChannelGpfifo::Run, this)) {}
 
     void ChannelGpfifo::SendFull(u32 method, GpfifoArgument argument, SubchannelId subChannel, bool lastCall) {
+        static u32 loggedFullMethodCalls{};
+        if (loggedFullMethodCalls < 64) {
+            LOGI("GPU trace: GPFIFO full method dispatch #{} (method: 0x{:03X}, subchannel: {}, argument: 0x{:08X}, last: {})",
+                 loggedFullMethodCalls + 1, method, static_cast<u32>(subChannel), static_cast<u32>(*argument), lastCall);
+            loggedFullMethodCalls++;
+        }
+
         if (method < engine::GPFIFO::RegisterCount) {
             gpfifoEngine.CallMethod(method, *argument);
         } else if (method < engine::EngineMethodsEnd) { [[likely]]
@@ -116,6 +123,13 @@ namespace skyline::soc::gm20b {
     }
 
     void ChannelGpfifo::SendPure(u32 method, u32 argument, SubchannelId subChannel) {
+        static u32 loggedPureMethodCalls{};
+        if (loggedPureMethodCalls < 64) {
+            LOGI("GPU trace: GPFIFO pure method dispatch #{} (method: 0x{:03X}, subchannel: {}, argument: 0x{:08X})",
+                 loggedPureMethodCalls + 1, method, static_cast<u32>(subChannel), argument);
+            loggedPureMethodCalls++;
+        }
+
         if (subChannel == SubchannelId::ThreeD) [[likely]] {
             channelCtx.maxwell3D.CallMethod(method, argument);
             return;
@@ -143,6 +157,14 @@ namespace skyline::soc::gm20b {
     }
 
     void ChannelGpfifo::SendPureBatchNonInc(u32 method, span<u32> arguments, SubchannelId subChannel) {
+        static u32 loggedPureBatches{};
+        if (loggedPureBatches < 32) {
+            LOGI("GPU trace: GPFIFO pure non-incrementing batch #{} (method: 0x{:03X}, subchannel: {}, arguments: {}, first argument: 0x{:08X})",
+                 loggedPureBatches + 1, method, static_cast<u32>(subChannel), arguments.size(),
+                 arguments.empty() ? 0U : arguments.front());
+            loggedPureBatches++;
+        }
+
         switch (subChannel) {
             case SubchannelId::ThreeD:
                 channelCtx.maxwell3D.CallMethodBatchNonInc(method, arguments);
