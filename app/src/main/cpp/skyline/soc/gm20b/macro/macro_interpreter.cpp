@@ -198,6 +198,12 @@ namespace skyline::soc::gm20b::engine {
     }
 
     __attribute__((always_inline)) void MacroInterpreter::Send(u32 pArgument) {
+        static u32 loggedMacroMethodSends{};
+        if (loggedMacroMethodSends < 64) {
+            LOGI("GPU trace: MME interpreter emitted method #{} (method: 0x{:03X}, argument: 0x{:08X})",
+                 loggedMacroMethodSends + 1, static_cast<u32>(methodAddress.address), pArgument);
+            loggedMacroMethodSends++;
+        }
         engine->CallMethodFromMacro(methodAddress.address, pArgument);
         methodAddress.address += methodAddress.increment;
     }
