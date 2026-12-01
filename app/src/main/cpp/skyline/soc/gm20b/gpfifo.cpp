@@ -375,8 +375,17 @@ namespace skyline::soc::gm20b {
         try {
             bool channelLocked{};
 
-            gpEntries.Process([this, &channelLocked](GpEntry gpEntry) {
+            static bool loggedFirstGpfifoEntry{};
+            static bool loggedFirstGpfifoProcessed{};
+            static bool loggedFirstExecutorSubmit{};
+            gpEntries.Process([this, &channelLocked, &loggedFirstGpfifoEntry, &loggedFirstGpfifoProcessed](GpEntry gpEntry) {
                 LOGD("Processing pushbuffer: 0x{:X}, Size: 0x{:X}", gpEntry.Address(), +gpEntry.size);
+
+                if (!loggedFirstGpfifoEntry) {
+                    LOGI("GPU trace: GPFIFO worker received first entry (address: 0x{:X}, words: {}, opcode: {}, fetch: {})",
+                         gpEntry.Address(), +gpEntry.size, static_cast<u32>(gpEntry.opcode), static_cast<u32>(gpEntry.fetch));
+                    loggedFirstGpfifoEntry = true;
+                }
 
                 if (!channelLocked) {
                     channelCtx.Lock();
@@ -384,11 +393,22 @@ namespace skyline::soc::gm20b {
                 }
 
                 Process(gpEntry);
-            }, [this, &channelLocked]() {
+                if (!loggedFirstGpfifoProcessed) {
+                    LOGI("GPU trace: GPFIFO worker finished processing first entry");
+                    loggedFirstGpfifoProcessed = true;
+                }
+            }, [this, &channelLocked, &loggedFirstExecutorSubmit]() {
                 // If we run out of GpEntries to process ensure we submit any remaining GPU work before waiting for more to arrive
                 LOGD("Finished processing pushbuffer batch");
                 if (channelLocked) {
+                    if (!loggedFirstExecutorSubmit) {
+                        LOGI("GPU trace: GPFIFO worker submitting first processed command batch to Vulkan executor");
+                    }
                     channelCtx.executor.Submit();
+                    if (!loggedFirstExecutorSubmit) {
+                        LOGI("GPU trace: GPFIFO worker completed first Vulkan executor submission");
+                        loggedFirstExecutorSubmit = true;
+                    }
                     channelCtx.Unlock();
                     channelLocked = false;
                 }
