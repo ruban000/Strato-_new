@@ -97,8 +97,23 @@ namespace skyline::soc::gm20b {
             hleEntry.valid = true;
         }
 
-        if (macroHleFunctions[position].function && macroHleFunctions[position].function(offset, args, targetEngine, flushCallback))
+        static u32 loggedMacroExecutions{};
+        bool hasHle{static_cast<bool>(hleEntry.function)};
+        if (loggedMacroExecutions < 32) {
+            LOGI("GPU trace: MME macro execution #{} (index: {}, code offset: 0x{:X}, arguments: {}, HLE: {})",
+                 loggedMacroExecutions + 1, position, offset, args.size(), hasHle);
+            loggedMacroExecutions++;
+        }
+
+        if (hasHle && hleEntry.function(offset, args, targetEngine, flushCallback)) {
+            static u32 loggedHleExecutions{};
+            if (loggedHleExecutions < 16) {
+                LOGI("GPU trace: MME HLE macro completed (index: {}, code offset: 0x{:X}, arguments: {})",
+                     position, offset, args.size());
+                loggedHleExecutions++;
+            }
             return;
+        }
 
         if (AnyArgsDirty(args))
             flushCallback();
