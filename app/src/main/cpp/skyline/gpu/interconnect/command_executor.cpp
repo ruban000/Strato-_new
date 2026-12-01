@@ -675,6 +675,13 @@ namespace skyline::gpu::interconnect {
 
         executionTag = AllocateTag();
 
+        static bool loggedFirstExecutorSubmitState{};
+        if (!loggedFirstExecutorSubmitState) {
+            LOGI("GPU trace: CommandExecutor::Submit state (nodes: {}, pending post-render-pass nodes: {}, render pass active: {})",
+                 slot->nodes.size(), slot->pendingPostRenderPassNodes.size(), static_cast<bool>(renderPass));
+            loggedFirstExecutorSubmitState = true;
+        }
+
         // Ensure all pushed callbacks wait for the submission to have finished GPU execution
         if (!slot->nodes.empty())
             waiterThread.Queue(cycle, {});
