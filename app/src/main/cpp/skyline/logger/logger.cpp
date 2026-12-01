@@ -221,12 +221,12 @@ namespace skyline {
 
             constexpr std::array<const char *, 5> levelTag{"VERBOSE", "DEBUG", "INFO", "WARNING", "ERROR"};
             std::scoped_lock lock{fileMutex};
-            auto line{fmt::format("{:7} | {:>10} | {:^15} | {}\\n",
+            auto line{fmt::format("{:7} | {:>10} | {:^15} | {}\n",
                 levelTag[static_cast<u32>(message.level)],
                 duration_cast<microseconds>(message.time - start).count(),
                 message.threadContext->GetThreadName().data(), message.str)};
             if (gpuLogBytes + line.size() > GpuLogMaxBytes) {
-                constexpr std::string_view marker{"\\n[GPU diagnostic log truncated at 128 KiB]\\n"};
+                constexpr std::string_view marker{"\n[GPU diagnostic log truncated at 128 KiB]\n"};
                 gpuLogFile << marker;
                 gpuLogFile.flush();
                 gpuLogTruncated = true;
