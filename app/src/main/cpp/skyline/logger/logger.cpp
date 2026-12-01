@@ -74,7 +74,11 @@ namespace skyline {
      */
     class AsyncLogger::Impl {
         std::mutex fileMutex; //!< Synchronizes write operations to the log file
-        std::ofstream logFile; //!< An output stream to the log file
+        std::ofstream logFile; //!< An output stream to the full log file
+        std::ofstream gpuLogFile; //!< Compact shareable GPU diagnostics
+        size_t gpuLogBytes{};
+        bool gpuLogTruncated{};
+        static constexpr size_t GpuLogMaxBytes{128 * 1024};
         log_time_point start; //!< A time point when the logger was started, used as the base for all log timestamps
         std::atomic<log_time_point> stop; //!< A time point when the logger was stopped, used by the writer thread to know when to stop
 
@@ -97,6 +101,12 @@ namespace skyline {
             start = clock::now();
             std::filesystem::create_directories(path.parent_path());
             logFile.open(path, std::ios::trunc);
+            gpuLogFile.open(path.parent_path() / "emulation_gpu.log", std::ios::trunc);
+            if (gpuLogFile.is_open()) {
+                constexpr std::string_view header{"Strato compact GPU diagnostic log\nGPU traces, warnings and errors only. Maximum size: 128 KiB.\n\n"};
+                gpuLogFile << header;
+                gpuLogBytes = header.size();
+            }
             thread = std::thread{&Impl::WriterThread, this};
         }
 
@@ -112,6 +122,8 @@ namespace skyline {
 
             std::scoped_lock lock{fileMutex};
             logFile.close();
+            if (gpuLogFile.is_open())
+                gpuLogFile.close();
         }
 
         /**
@@ -160,6 +172,7 @@ namespace skyline {
 
             WriteAndroid(message);
             WriteFile(message);
+            WriteGpuFile(message);
         }
 
       private:
@@ -195,6 +208,32 @@ namespace skyline {
                 message.str
             );
             logFile.flush();
+        }
+        
+        // Keep a compact, upload-friendly file beside the complete emulator log.
+        // Retain every GPU trace and all warnings/errors, with a hard size limit.
+        void WriteGpuFile(const LogMessage &message) {
+            if (!gpuLogFile.is_open() || gpuLogTruncated)
+                return;
+            if (message.level < LogLevel::Warning && message.str.find("GPU trace:") == std::string::npos)
+                return;
+
+            constexpr std::array<const char *, 5> levelTag{"VERBOSE", "DEBUG", "INFO", "WARNING", "ERROR"};
+            std::scoped_lock lock{fileMutex};
+            auto line{fmt::format("{:7} | {:>10} | {:^15} | {}\\n",
+                levelTag[static_cast<u32>(message.level)],
+                duration_cast<microseconds>(message.time - start).count(),
+                message.threadContext->GetThreadName().data(), message.str)};
+            if (gpuLogBytes + line.size() > GpuLogMaxBytes) {
+                constexpr std::string_view marker{"\\n[GPU diagnostic log truncated at 128 KiB]\\n"};
+                gpuLogFile << marker;
+                gpuLogFile.flush();
+                gpuLogTruncated = true;
+                return;
+            }
+            gpuLogFile << line;
+            gpuLogFile.flush();
+            gpuLogBytes += line.size();
         }
     };
 
