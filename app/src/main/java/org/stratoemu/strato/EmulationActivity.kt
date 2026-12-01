@@ -7,6 +7,8 @@ package org.stratoemu.strato
 
 import android.annotation.SuppressLint
 import android.app.PendingIntent
+import android.app.GameManager
+import android.app.GameState
 import android.app.PictureInPictureParams
 import android.app.RemoteAction
 import android.content.BroadcastReceiver
@@ -251,7 +253,12 @@ class EmulationActivity : AppCompatActivity(), SurfaceHolder.Callback, View.OnTo
 
         GpuDriverHelper.ensureFileRedirectDir(this)
         emulationThread = Thread {
-            executeApplication(rom.toString(), romType, romFd.detachFd(), NativeSettings(this, emulationSettings), applicationContext.getPublicFilesDir().canonicalPath + "/", applicationContext.filesDir.canonicalPath + "/", applicationInfo.nativeLibraryDir + "/", assets)
+            val nativeSettings = NativeSettings(this, emulationSettings)
+            if (emulationSettings.useMeasuredGameProfile) {
+                nativeSettings.applyMeasuredGameProfile(item.titleId)
+                Log.i(Tag, "Experimental game profile requested for ${item.titleId}")
+            }
+            executeApplication(rom.toString(), romType, romFd.detachFd(), nativeSettings, applicationContext.getPublicFilesDir().canonicalPath + "/", applicationContext.filesDir.canonicalPath + "/", applicationInfo.nativeLibraryDir + "/", assets)
             returnFromEmulation()
         }
 
@@ -407,8 +414,21 @@ class EmulationActivity : AppCompatActivity(), SurfaceHolder.Callback, View.OnTo
         isEmulatorPaused = false
     }
 
+    private fun reportAndroidGameState(active: Boolean) {
+        if (Build.VERSION.SDK_INT < 33 || !::emulationSettings.isInitialized ||
+            !emulationSettings.reportAndroidGameState) return
+        try {
+            val manager = getSystemService(GameManager::class.java) ?: return
+            manager.setGameState(GameState(false, if (active) GameState.MODE_GAMEPLAY_INTERRUPTIBLE else GameState.MODE_NONE))
+            Log.i(Tag, "Game state reported: active=$active, OS game mode=${manager.gameMode}")
+        } catch (e: Exception) {
+            Log.w(Tag, "Android game state unavailable", e)
+        }
+    }
+
     override fun onPause() {
         super.onPause()
+        reportAndroidGameState(false)
 
         if (emulationSettings.forceMaxGpuClocks)
             GpuDriverHelper.forceMaxGpuClocks(false)
@@ -428,6 +448,7 @@ class EmulationActivity : AppCompatActivity(), SurfaceHolder.Callback, View.OnTo
 
     override fun onResume() {
         super.onResume()
+        reportAndroidGameState(true)
 
         resumeEmulator()
 

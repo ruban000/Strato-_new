@@ -14,6 +14,7 @@ namespace skyline::gpu {
     class PipelineCacheManager {
       private:
         std::thread writerThread;
+        bool stopWriter{}; //!< Protected by writeMutex
         std::queue<std::unique_ptr<interconnect::PipelineStateBundle>> writeQueue; //!< The queue of pipeline state bundles to be written to the cache
         std::mutex writeMutex; //!< Protects access to the write queue
         std::condition_variable writeCondition; //!< Notifies the writer thread when the write queue is not empty
@@ -28,6 +29,7 @@ namespace skyline::gpu {
 
       public:
         PipelineCacheManager(const DeviceState &state, const std::string &path);
+        ~PipelineCacheManager();
 
         /**
          * @brief Queues a pipeline state bundle to be written to the cache

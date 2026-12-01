@@ -473,6 +473,7 @@ namespace skyline::gpu {
         texture::Format format;
         vk::ImageLayout layout;
         vk::ImageTiling tiling;
+        std::vector<vk::Format> viewFormats; //!< Explicit formats, empty for the legacy path
         vk::ImageCreateFlags flags;
         vk::ImageUsageFlags usage;
         u32 layerCount; //!< The amount of array layers in the image
@@ -576,11 +577,12 @@ namespace skyline::gpu {
 
         /**
          * @brief Same as SynchronizeHost but this records any commands into the supplied command buffer rather than creating one as necessary
+         * @return True only if a GPU staging copy was recorded
          * @param gpuDirty If true, the texture will be transitioned to being GpuDirty by this call
          * @note It is more efficient to call SynchronizeHost than allocating a command buffer purely for this function as it may conditionally not record any commands
          * @note The texture **must** be locked prior to calling this
          */
-        void SynchronizeHostInline(const vk::raii::CommandBuffer &commandBuffer, const std::shared_ptr<FenceCycle> &cycle, bool gpuDirty = false);
+        bool SynchronizeHostInline(const vk::raii::CommandBuffer &commandBuffer, const std::shared_ptr<FenceCycle> &cycle, bool gpuDirty = false);
 
         /**
          * @brief Synchronizes the guest texture with the host texture after it has been modified

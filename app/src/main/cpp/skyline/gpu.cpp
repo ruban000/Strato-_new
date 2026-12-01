@@ -7,6 +7,7 @@
 #include <jvm.h>
 #include <common/settings.h>
 #include "gpu.h"
+#include "gpu/vulkan_wrapper.h"
 
 namespace skyline::gpu {
     static vk::raii::Instance CreateInstance(const DeviceState &state, const vk::raii::Context &context) {
@@ -225,7 +226,7 @@ namespace skyline::gpu {
                                          const vk::raii::PhysicalDevice &physicalDevice,
                                          decltype(vk::DeviceQueueCreateInfo::queueCount) &vkQueueFamilyIndex,
                                          TraitManager &traits,
-                                         adrenotools_gpu_mapping *mapping) {
+                                         adrenotools_gpu_mapping *mapping, bool requestSync2) {
         auto deviceFeatures2{physicalDevice.getFeatures2<
             vk::PhysicalDeviceFeatures2,
             vk::PhysicalDeviceCustomBorderColorFeaturesEXT,
@@ -241,7 +242,8 @@ namespace skyline::gpu {
             vk::PhysicalDeviceTransformFeedbackFeaturesEXT,
             vk::PhysicalDeviceIndexTypeUint8FeaturesEXT,
             vk::PhysicalDeviceExtendedDynamicStateFeaturesEXT,
-            vk::PhysicalDeviceRobustness2FeaturesEXT>()};
+            vk::PhysicalDeviceRobustness2FeaturesEXT,
+            vk::PhysicalDeviceSynchronization2FeaturesKHR>()};
         decltype(deviceFeatures2) enabledFeatures2{}; // We only want to enable features we required due to potential overhead from unused features
 
         #define FEAT_REQ(structName, feature)                                            \
@@ -280,6 +282,18 @@ namespace skyline::gpu {
             vk::PhysicalDeviceSubgroupProperties>()};
 
         traits = TraitManager{deviceFeatures2, enabledFeatures2, deviceExtensions, enabledExtensions, deviceProperties2, physicalDevice};
+        const bool sync2Extension = std::any_of(deviceExtensions.begin(), deviceExtensions.end(), [](const auto &ext) {
+            return std::string_view(ext.extensionName) == VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME;
+        });
+        traits.supportsSynchronization2 = requestSync2 && sync2Extension &&
+            deviceFeatures2.get<vk::PhysicalDeviceSynchronization2FeaturesKHR>().synchronization2;
+        if (traits.supportsSynchronization2) {
+            enabledExtensions.push_back(std::array<char, VK_MAX_EXTENSION_NAME_SIZE>{VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME});
+            enabledFeatures2.get<vk::PhysicalDeviceSynchronization2FeaturesKHR>().synchronization2 = true;
+        } else {
+            enabledFeatures2.unlink<vk::PhysicalDeviceSynchronization2FeaturesKHR>();
+        }
+        LOGI("Synchronization2 requested={}, enabled={}", requestSync2, traits.supportsSynchronization2);
         traits.ApplyDriverPatches(context, mapping);
 
         std::vector<const char *> pEnabledExtensions;
@@ -312,6 +326,13 @@ namespace skyline::gpu {
 
         if (!traits.supportsGlobalPriority)
             queueCreateInfo.unlink<vk::DeviceQueueGlobalPriorityCreateInfoEXT>();
+
+        {
+            const auto &properties = deviceProperties2.get<vk::PhysicalDeviceProperties2>().properties;
+            const auto &driver = deviceProperties2.get<vk::PhysicalDeviceDriverProperties>();
+            diagnostics::WriteDriverInfo(static_cast<const VkPhysicalDeviceProperties &>(properties),
+                static_cast<VkDriverId>(driver.driverID), driver.driverName.data());
+        }
 
         if (AsyncLogger::CheckLogLevel(AsyncLogger::LogLevel::Info)) {
             std::string extensionString;
@@ -384,7 +405,7 @@ namespace skyline::gpu {
                 libvulkanHandle = dlopen("libvulkan.so", RTLD_NOW);
         }
 
-        return reinterpret_cast<PFN_vkGetInstanceProcAddr>(dlsym(libvulkanHandle, "vkGetInstanceProcAddr"));
+        return diagnostics::Install(reinterpret_cast<PFN_vkGetInstanceProcAddr>(dlsym(libvulkanHandle, "vkGetInstanceProcAddr")), state.os->publicAppFilesPath + "logs/vulkan-performance.txt");
     }
 
     GPU::GPU(const DeviceState &state)
@@ -394,7 +415,7 @@ namespace skyline::gpu {
           vkInstance(CreateInstance(state, vkContext)),
           vkDebugReportCallback(CreateDebugReportCallback(this, vkInstance)),
           vkPhysicalDevice(CreatePhysicalDevice(vkInstance)),
-          vkDevice(CreateDevice(vkContext, vkPhysicalDevice, vkQueueFamilyIndex, traits, &adrenotoolsImportMapping)),
+          vkDevice(CreateDevice(vkContext, vkPhysicalDevice, vkQueueFamilyIndex, traits, &adrenotoolsImportMapping, *state.settings->useSynchronization2)),
           vkQueue(vkDevice, vkQueueFamilyIndex, 0),
           memory(*this),
           scheduler(state, *this),

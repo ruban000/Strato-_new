@@ -201,7 +201,9 @@ namespace skyline {
 
                 // The predicate has been satisfied, we're done here
                 fallbackWaiter = false;
-                fallbackMutex.unlock();
+                // unique_lock owns the mutex; unlocking the raw mutex here
+                // leaves ownership set and causes a second unlock on destruction.
+                fallbackLock.unlock();
 
                 lock.lock();
             }

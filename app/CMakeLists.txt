@@ -11,6 +11,10 @@ set(CMAKE_CXX_STANDARD_REQUIRED TRUE)
 set(source_DIR ${CMAKE_SOURCE_DIR}/src/main/cpp)
 set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fno-strict-aliasing -Wno-unused-command-line-argument -fwrapv")
 set(CMAKE_CXX_FLAGS_RELEASE "-Ofast -flto=full -fno-stack-protector -DNDEBUG")
+option(STRATO_A73_TUNE "Tune ARM64 scheduling for Cortex-A73 without changing ISA" OFF)
+if(STRATO_A73_TUNE AND ANDROID_ABI STREQUAL "arm64-v8a")
+    string(APPEND CMAKE_CXX_FLAGS_RELEASE " -mtune=cortex-a73")
+endif()
 
 # Build all libraries with -Ofast but with default debug data (-g) for debug and reldebug builds
 set(CMAKE_CXX_FLAGS_DEBUG "-Ofast")
@@ -72,7 +76,8 @@ target_compile_definitions(opus PRIVATE OPUS_WILL_BE_SLOW=1) # libopus will warn
 set(USE_OPENSL ON)
 set(USE_SANITIZERS OFF)
 set(USE_LAZY_LOAD_LIBS OFF)
-set(USE_AAUDIO OFF)
+option(STRATO_AAUDIO "Experimental cubeb AAudio backend (OpenSL fallback)" OFF)
+set(USE_AAUDIO ${STRATO_AAUDIO})
 set(BUNDLE_SPEEX ON)
 set(BUILD_TOOLS OFF)
 add_subdirectory("libraries/cubeb")
@@ -159,6 +164,7 @@ add_library(skyline SHARED
         ${source_DIR}/skyline/kernel/types/KSyncObject.cpp
         ${source_DIR}/skyline/audio.cpp
         ${source_DIR}/skyline/gpu.cpp
+        ${source_DIR}/skyline/gpu/vulkan_wrapper.cpp
         ${source_DIR}/skyline/gpu/trait_manager.cpp
         ${source_DIR}/skyline/gpu/memory_manager.cpp
         ${source_DIR}/skyline/gpu/texture_manager.cpp
@@ -396,6 +402,27 @@ add_library(skyline SHARED
 target_include_directories(skyline PRIVATE ${source_DIR}/skyline)
 # target_precompile_headers(skyline PRIVATE ${source_DIR}/skyline/common.h) # PCH will currently break Intellisense
 target_compile_options(skyline PRIVATE -Wall -Wno-unknown-attributes -Wno-c++20-extensions -Wno-c++17-extensions -Wno-c99-designator -Wno-reorder -Wno-missing-braces -Wno-unused-variable -Wno-unused-private-field -Wno-dangling-else -Wconversion -fsigned-bitfields)
+
+option(STRATO_PIN_RECORD_THREAD "Experimental: pin Vulkan recording to fastest allowed cores" OFF)
+if(STRATO_PIN_RECORD_THREAD)
+    target_compile_definitions(skyline PRIVATE STRATO_PIN_RECORD_THREAD=1)
+endif()
+
+set(STRATO_PGO_MODE "OFF" CACHE STRING "OFF, GENERATE or USE")
+set(STRATO_PGO_FILE "" CACHE FILEPATH "Merged LLVM profdata for PGO USE")
+if(STRATO_PGO_MODE STREQUAL "GENERATE")
+    target_compile_options(skyline PRIVATE -fprofile-instr-generate -fprofile-update=atomic)
+    target_link_options(skyline PRIVATE -fprofile-instr-generate)
+    target_compile_definitions(skyline PRIVATE STRATO_PGO_GENERATE=1)
+elseif(STRATO_PGO_MODE STREQUAL "USE")
+    if(NOT EXISTS "${STRATO_PGO_FILE}")
+        message(FATAL_ERROR "STRATO_PGO_FILE must name an existing merged .profdata file")
+    endif()
+    target_compile_options(skyline PRIVATE "-fprofile-instr-use=${STRATO_PGO_FILE}")
+    target_link_options(skyline PRIVATE "-fprofile-instr-use=${STRATO_PGO_FILE}")
+elseif(NOT STRATO_PGO_MODE STREQUAL "OFF")
+    message(FATAL_ERROR "Invalid STRATO_PGO_MODE")
+endif()
 
 target_link_libraries(skyline PRIVATE shader_recompiler audio_core)
 target_link_libraries_system(skyline android perfetto fmt lz4_static tzcode vkma mbedcrypto opus Boost::intrusive Boost::container Boost::preprocessor Boost::regex range-v3 adrenotools tsl::robin_map)

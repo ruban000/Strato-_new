@@ -87,9 +87,11 @@ namespace skyline::gpu {
                                     matchLevel = level;
                                     break;
                                 }
-                                level++;
-                                levelMemOffset += mipLevel.blockLinearSize;
                             }
+                            // Advance for every mip, even when the current offset
+                            // does not match the requested guest view.
+                            level++;
+                            levelMemOffset += mipLevel.blockLinearSize;
                         }
 
                         if (matched)

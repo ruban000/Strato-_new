@@ -5,6 +5,7 @@
 #include <loader/loader.h>
 #include <vulkan/vulkan.hpp>
 #include "command_scheduler.h"
+#include "vulkan_wrapper.h"
 #include "common/exception.h"
 
 namespace skyline::gpu {
@@ -32,11 +33,12 @@ namespace skyline::gpu {
         }
     }
 
-    CommandScheduler::CommandBufferSlot::CommandBufferSlot(vk::raii::Device &device, vk::CommandBuffer commandBuffer, vk::raii::CommandPool &pool)
-        : device{device},
+    CommandScheduler::CommandBufferSlot::CommandBufferSlot(GPU &gpu, vk::CommandBuffer commandBuffer, vk::raii::CommandPool &pool)
+        : device{gpu.vkDevice},
           commandBuffer{device, static_cast<VkCommandBuffer>(commandBuffer), static_cast<VkCommandPool>(*pool)},
           fence{device, vk::FenceCreateInfo{}},
           semaphore{device, vk::SemaphoreCreateInfo{}},
+          timestamps{device, gpu.vkPhysicalDevice, gpu.vkQueueFamilyIndex, diagnostics::Stage::GpuCopy},
           cycle{std::make_shared<FenceCycle>(device, *fence, *semaphore)} {}
 
     CommandScheduler::CommandScheduler(const DeviceState &state, GPU &pGpu)
@@ -56,6 +58,7 @@ namespace skyline::gpu {
         for (auto &slot : pool->buffers) {
             if (!slot.active.test_and_set(std::memory_order_acq_rel)) {
                 if (slot.cycle->Poll()) {
+                    slot.timestamps.Read();
                     slot.commandBuffer.reset();
                     slot.cycle = std::make_shared<FenceCycle>(*slot.cycle);
                     return {slot};
@@ -75,7 +78,7 @@ namespace skyline::gpu {
         auto result{(*gpu.vkDevice).allocateCommandBuffers(&commandBufferAllocateInfo, &commandBuffer, *gpu.vkDevice.getDispatcher())};
         if (result != vk::Result::eSuccess)
             vk::throwResultException(result, __builtin_FUNCTION());
-        return {pool->buffers.emplace_back(gpu.vkDevice, commandBuffer, pool->vkCommandPool)};
+        return {pool->buffers.emplace_back(gpu, commandBuffer, pool->vkCommandPool)};
     }
 
     void CommandScheduler::SubmitCommandBuffer(const vk::raii::CommandBuffer &commandBuffer, std::shared_ptr<FenceCycle> cycle, span<vk::Semaphore> waitSemaphores, span<vk::Semaphore> signalSemaphores) {
@@ -93,8 +96,13 @@ namespace skyline::gpu {
 
         {
             try {
-                std::scoped_lock lock{gpu.queueMutex};
-                LOGI("GPU trace: Vulkan queue submission starting (wait semaphores: {}, signal semaphores: {})", fullWaitSemaphores.size(), fullSignalSemaphores.size());
+                std::unique_lock lock{gpu.queueMutex, std::defer_lock};
+                {
+                    diagnostics::ScopedStage timer{diagnostics::Stage::QueueLock};
+                    lock.lock();
+                }
+                diagnostics::ScopedStage timer{diagnostics::Stage::QueueSubmit};
+                diagnostics::RecordCommand(diagnostics::Command::Submit);
                 gpu.vkQueue.submit(vk::SubmitInfo{
                     .commandBufferCount = 1,
                     .pCommandBuffers = &*commandBuffer,
@@ -104,21 +112,20 @@ namespace skyline::gpu {
                     .signalSemaphoreCount = static_cast<u32>(fullSignalSemaphores.size()),
                     .pSignalSemaphores = fullSignalSemaphores.data(),
                 }, cycle->fence);
-                static bool loggedFirstQueueSubmit{};
-                if (!loggedFirstQueueSubmit) {
-                    LOGI("GPU trace: first Vulkan queue submission succeeded");
-                    loggedFirstQueueSubmit = true;
-                }
-                LOGI("GPU trace: Vulkan queue submission completed");
             } catch (const vk::DeviceLostError &e) {
-                LOGE("GPU trace: Vulkan queue submission failed: device lost");
                 // Wait 5 seconds to give traces etc. time to settle
                 std::this_thread::sleep_for(std::chrono::seconds(5));
                 throw exception("Vulkan device lost!");
             }
         }
 
-        cycle->NotifySubmitted();
-        cycleQueue.Push(cycle);
+        {
+            diagnostics::ScopedStage timer{diagnostics::Stage::Notify};
+            cycle->NotifySubmitted();
+        }
+        {
+            diagnostics::ScopedStage timer{diagnostics::Stage::WaiterQueue};
+            cycleQueue.Push(cycle);
+        }
     }
 }
