@@ -296,11 +296,19 @@ namespace skyline::gpu::interconnect::maxwell3d {
 
     void Maxwell3D::Draw(engine::DrawTopology topology, bool transformFeedbackEnable, bool indexed, u32 count, u32 first, u32 instanceCount, u32 vertexOffset, u32 firstInstance) {
         TRACE_EVENT("gpu", "Draw", "indexed", indexed, "count", count, "instanceCount", instanceCount);
+        static u32 gpuTraceDrawEntryCount{};
+        bool traceDraw{gpuTraceDrawEntryCount < 32};
+        if (traceDraw) {
+            LOGI("GPU trace: interconnect Draw entered #{} (indexed: {}, topology: {}, count: {}, first: {}, instances: {}, vertex offset: {}, first instance: {})",
+                 ++gpuTraceDrawEntryCount, indexed, static_cast<u32>(topology), count, first, instanceCount, vertexOffset, firstInstance);
+        }
 
         StateUpdateBuilder builder{*ctx.executor.allocator};
         vk::PipelineStageFlags srcStageMask{}, dstStageMask{};
 
         PrepareDraw(builder, topology, indexed, false, first, count, srcStageMask, dstStageMask);
+        if (traceDraw)
+            LOGI("GPU trace: interconnect Draw PrepareDraw completed (count: {}, indexed: {})", count, indexed);
 
         if (directState.inputAssembly.NeedsQuadConversion()) {
             count = conversion::quads::GetIndexCount(count);
@@ -338,6 +346,9 @@ namespace skyline::gpu::interconnect::maxwell3d {
 
         constantBuffers.ResetQuickBind();
         ctx.executor.AddCheckpoint("Before draw");
+        if (traceDraw)
+            LOGI("GPU trace: interconnect Draw queued Vulkan subpass (count: {}, indexed: {}, render area: {}x{})",
+                 count, indexed, scissor.extent.width, scissor.extent.height);
         ctx.executor.AddSubpass([drawParams](vk::raii::CommandBuffer &commandBuffer, const std::shared_ptr<FenceCycle> &, GPU &gpu, vk::RenderPass, u32) {
             drawParams->stateUpdater.RecordAll(gpu, commandBuffer);
 
