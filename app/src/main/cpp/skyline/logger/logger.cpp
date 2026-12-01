@@ -5,6 +5,7 @@
 #include <chrono>
 #include <mutex>
 #include <fstream>
+#include <string_view>
 #include <pthread.h>
 #include <thread>
 #include <common/base.h>
