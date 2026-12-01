@@ -1,0 +1,54 @@
+name: Build Strato ARM64
+on:
+  workflow_dispatch:
+  push:
+    branches: [master]
+    paths: ['.github/workflows/android-build.yml']
+  pull_request:
+    branches: [master]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Initialize pinned submodules
+        shell: bash
+        run: |
+          set -euo pipefail
+          git submodule sync --recursive
+          git submodule update --init --recursive --depth 1 --jobs 4
+          git submodule status --recursive
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install SDK and NDK
+        run: sdkmanager 'platforms;android-34' 'build-tools;34.0.0' 'ndk;26.1.10909125' 'cmake;3.22.1'
+      - name: Build ARM64 APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          export CMAKE_BUILD_PARALLEL_LEVEL=2
+          ./gradlew :app:assembleMainlineRelease --no-daemon --max-workers=2 --stacktrace 2>&1 | tee build.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Strato-ARM64
+          path: app/build/outputs/apk/mainline/release/*.apk
+          if-no-files-found: error
+          retention-days: 3
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: build-log
+          path: build.log
+          if-no-files-found: ignore
+          retention-days: 3
