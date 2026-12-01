@@ -143,6 +143,13 @@ namespace skyline::service::nvdrv::device::nvhost {
 
         flags.raw = 0;
 
+        static bool loggedFirstGpfifoQueued{};
+        if (!loggedFirstGpfifoQueued) {
+            LOGI("GPU trace: first NvHost GPFIFO submission queued (entries: {}, first address: 0x{:X}, first size: {}, output fence: {}:{})",
+                 numEntries, numEntries ? gpEntries[0].Address() : 0, numEntries ? +gpEntries[0].size : 0, fence.id, fence.threshold);
+            loggedFirstGpfifoQueued = true;
+        }
+
         return PosixResult::Success;
     }
 
