@@ -88,6 +88,12 @@ namespace skyline::gpu::interconnect {
 
     class StateUpdateBuilder;
 
+    struct TexelBufferBinding {
+        BufferView view{};
+        vk::Format format{};
+        vk::DescriptorType type{};
+    };
+
     struct DescriptorUpdateInfo {
         span<vk::CopyDescriptorSet> copies; //!< These will be performed before writes
         span<vk::WriteDescriptorSet> writes;
@@ -97,5 +103,8 @@ namespace skyline::gpu::interconnect {
         vk::DescriptorSetLayout descriptorSetLayout;
         vk::PipelineBindPoint bindPoint;
         u32 descriptorSetIndex;
+        span<TexelBufferBinding> texelBindings{};
+        span<vk::BufferView> texelViews{};
+        FenceCycle *texelCycle{};
     };
 }

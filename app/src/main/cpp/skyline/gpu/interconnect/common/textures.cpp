@@ -2,6 +2,7 @@
 // Copyright © 2022 Skyline Team and Contributors (https://github.com/skyline-emu/)
 
 #include <soc/gm20b/channel.h>
+#include <gpu/interconnect/command_executor.h>
 #include <soc/gm20b/gmmu.h>
 #include <gpu/texture_manager.h>
 #include <gpu/texture/format.h>
@@ -358,6 +359,73 @@ namespace skyline::gpu::interconnect {
 
         textureHeaderCache[index] = {textureHeader, texture.get(), ctx.channelCtx.channelSequenceNumber};
         return texture.get();
+    }
+
+    TexelBufferBinding Textures::GetTexelBuffer(InterconnectContext &ctx, u32 index,
+        vk::DescriptorType type, Shader::ImageFormat shaderFormat, bool written,
+        vk::PipelineStageFlagBits dstStage, vk::PipelineStageFlags &srcStageMask,
+        vk::PipelineStageFlags &dstStageMask) {
+        auto headers = texturePool.UpdateGet(ctx).textureHeaders;
+        if (index >= headers.size())
+            throw exception("Texel buffer TIC index {} out of range", index);
+        const auto &tic = headers[index];
+        if (tic.textureType != TextureImageControl::TextureType::e1DBuffer ||
+            tic.headerType != TextureImageControl::HeaderType::Buffer1D)
+            throw exception("Texel buffer binding {} does not reference a linear buffer TIC", index);
+        auto format = ConvertTicFormat(tic.formatWord, tic.isSrgb);
+        if (!format || format->IsCompressed() || format->vkAspect != vk::ImageAspectFlagBits::eColor)
+            throw exception("Unsupported texel buffer TIC format at index {}", index);
+        auto vkFormat = format->vkFormat;
+        if (type == vk::DescriptorType::eStorageTexelBuffer) {
+            switch (shaderFormat) {
+                case Shader::ImageFormat::Typeless: break;
+                case Shader::ImageFormat::R8_UINT: vkFormat = vk::Format::eR8Uint; break;
+                case Shader::ImageFormat::R8_SINT: vkFormat = vk::Format::eR8Sint; break;
+                case Shader::ImageFormat::R16_UINT: vkFormat = vk::Format::eR16Uint; break;
+                case Shader::ImageFormat::R16_SINT: vkFormat = vk::Format::eR16Sint; break;
+                case Shader::ImageFormat::R32_UINT: vkFormat = vk::Format::eR32Uint; break;
+                case Shader::ImageFormat::R32G32_UINT: vkFormat = vk::Format::eR32G32Uint; break;
+                case Shader::ImageFormat::R32G32B32A32_UINT: vkFormat = vk::Format::eR32G32B32A32Uint; break;
+            }
+            // Typed shader image formats must agree in texel size with the TIC.
+            const auto bytes = [&] {
+                switch (shaderFormat) {
+                    case Shader::ImageFormat::R8_UINT: case Shader::ImageFormat::R8_SINT: return 1U;
+                    case Shader::ImageFormat::R16_UINT: case Shader::ImageFormat::R16_SINT: return 2U;
+                    case Shader::ImageFormat::R32_UINT: return 4U;
+                    case Shader::ImageFormat::R32G32_UINT: return 8U;
+                    case Shader::ImageFormat::R32G32B32A32_UINT: return 16U;
+                    default: return static_cast<unsigned>(format->bpb);
+                }
+            }();
+            if (bytes != format->bpb)
+                throw exception("Incompatible shader/TIC texel size at index {}", index);
+        }
+        const auto required = type == vk::DescriptorType::eStorageTexelBuffer ?
+            vk::FormatFeatureFlagBits::eStorageTexelBuffer : vk::FormatFeatureFlagBits::eUniformTexelBuffer;
+        if (!(ctx.gpu.vkPhysicalDevice.getFormatProperties(vkFormat).bufferFeatures & required))
+            throw exception("Vulkan texel buffer format {} not supported", vk::to_string(vkFormat));
+        const u64 elements = (static_cast<u64>(tic.tileConfig.widthMinusOne_16_31) << 16 |
+                              static_cast<u64>(tic.widthMinusOne)) + 1;
+        if (elements > ctx.gpu.vkPhysicalDevice.getProperties().limits.maxTexelBufferElements)
+            throw exception("Texel buffer element count {} exceeds device limit", elements);
+        const u64 size = elements * format->bpb;
+        CachedMappedBufferView mapping{};
+        mapping.Update(ctx, tic.Iova(), size);
+        auto view = mapping.view;
+        if (!view || view.size != size)
+            throw exception("Unmapped or split texel buffer at 0x{:X} size {}", tic.Iova(), size);
+        ctx.executor.AttachBuffer(view);
+        view.GetBuffer()->PopulateReadBarrier(dstStage, srcStageMask, dstStageMask);
+        if (written) {
+            if (view.GetBuffer()->SequencedCpuBackingWritesBlocked()) {
+                srcStageMask |= vk::PipelineStageFlagBits::eAllCommands;
+                dstStageMask |= dstStage;
+            }
+            view.GetBuffer()->MarkGpuDirty(ctx.executor.usageTracker);
+        }
+        view.GetBuffer()->BlockSequencedCpuBackingWrites();
+        return {view, vkFormat, type};
     }
 
     Shader::TextureType Textures::GetTextureType(InterconnectContext &ctx, u32 index) {

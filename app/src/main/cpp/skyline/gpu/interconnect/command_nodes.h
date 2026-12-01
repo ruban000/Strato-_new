@@ -4,6 +4,7 @@
 #pragma once
 
 #include <gpu.h>
+#include <gpu/vulkan_wrapper.h>
 
 namespace skyline::gpu::interconnect::node {
     /**
@@ -55,6 +56,7 @@ namespace skyline::gpu::interconnect::node {
         std::vector<vk::ClearValue> clearValues;
 
         RenderPassNode(vk::Rect2D renderArea);
+        diagnostics::PassProfile GetProfile() const;
 
         /**
          * @note Any preservation of attachments from previous subpasses is automatically handled by this
@@ -85,7 +87,7 @@ namespace skyline::gpu::interconnect::node {
          * @return If the attachment could be cleared or not due to conflicts with other operations
          * @note We require a subpass to be attached during this as the clear will not take place unless it's referenced by a subpass
          */
-        bool ClearDepthStencilAttachment(const vk::ClearDepthStencilValue &value, GPU& gpu);
+        bool ClearDepthStencilAttachment(const vk::ClearDepthStencilValue &value, vk::ImageAspectFlags aspects, GPU& gpu);
 
         vk::RenderPass operator()(vk::raii::CommandBuffer &commandBuffer, const std::shared_ptr<FenceCycle> &cycle, GPU &gpu);
     };

@@ -131,16 +131,24 @@ class MainActivity : AppCompatActivity() {
 
         binding.searchBar.apply {
             binding.logIcon.setOnClickListener {
-                val file = DocumentFile.fromSingleUri(this@MainActivity, DocumentsContract.buildDocumentUri(DocumentsProvider.AUTHORITY, "${DocumentsProvider.ROOT_ID}/logs/emulation.log"))!!
-                if (file.exists() && file.length() != 0L) {
-                    val intent = Intent(Intent.ACTION_SEND)
-                        .setDataAndType(file.uri, "text/plain")
-                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        .putExtra(Intent.EXTRA_STREAM, file.uri)
-                    startActivity(Intent.createChooser(intent, getString(R.string.log_share_prompt)))
-                } else {
-                    Snackbar.make(this@MainActivity.findViewById(android.R.id.content), getString(R.string.logs_not_found), Snackbar.LENGTH_SHORT).show()
-                }
+                val labels = arrayOf("Emulation log", "Vulkan performance report")
+                val names = arrayOf("emulation.log", "vulkan-performance.txt")
+                com.google.android.material.dialog.MaterialAlertDialogBuilder(this@MainActivity)
+                    .setTitle(R.string.log_share_prompt)
+                    .setItems(labels) { _, index ->
+                        val uri = DocumentsContract.buildDocumentUri(DocumentsProvider.AUTHORITY, "${DocumentsProvider.ROOT_ID}/logs/${names[index]}")
+                        val file = DocumentFile.fromSingleUri(this@MainActivity, uri)
+                        if (file != null && file.exists() && file.length() > 0L) {
+                            val intent = Intent(Intent.ACTION_SEND)
+                                .setType("text/plain")
+                                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                .putExtra(Intent.EXTRA_STREAM, uri)
+                            startActivity(Intent.createChooser(intent, getString(R.string.log_share_prompt)))
+                        } else {
+                            Snackbar.make(this@MainActivity.findViewById(android.R.id.content), getString(R.string.logs_not_found), Snackbar.LENGTH_SHORT).show()
+                        }
+                    }
+                    .show()
             }
             binding.settingsIcon.setOnClickListener { settingsCallback.launch(Intent(context, SettingsActivity::class.java)) }
             binding.refreshIcon.setOnClickListener { loadRoms(false) }

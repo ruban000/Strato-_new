@@ -52,6 +52,11 @@ namespace skyline::gpu::interconnect {
 
         TextureView *GetTexture(InterconnectContext &ctx, u32 index, Shader::TextureType shaderType);
 
+        TexelBufferBinding GetTexelBuffer(InterconnectContext &ctx, u32 index,
+            vk::DescriptorType type, Shader::ImageFormat shaderFormat, bool written,
+            vk::PipelineStageFlagBits dstStage, vk::PipelineStageFlags &srcStageMask,
+            vk::PipelineStageFlags &dstStageMask);
+
         Shader::TextureType GetTextureType(InterconnectContext &ctx, u32 index);
     };
 }

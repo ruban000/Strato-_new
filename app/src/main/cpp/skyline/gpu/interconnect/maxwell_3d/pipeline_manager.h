@@ -245,6 +245,7 @@ namespace skyline::gpu::interconnect::maxwell3d {
         bool CheckBindingMatch(Pipeline *other);
 
         u32 GetTotalSampledImageCount() const;
+        bool HasTexelBuffers() const { return descriptorInfo.totalTexelBufferDescCount != 0; }
 
         /**
          * @brief Creates a descriptor set update from the current GPU state

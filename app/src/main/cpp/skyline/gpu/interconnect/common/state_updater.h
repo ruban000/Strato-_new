@@ -4,6 +4,7 @@
 #pragma once
 
 #include <future>
+#include <gpu/vulkan_wrapper.h>
 #include <gpu/interconnect/command_executor.h>
 #include "common.h"
 
@@ -225,6 +226,24 @@ namespace skyline::gpu::interconnect {
                 };
             }
 
+            // Resolve buffer backing at record time, after any buffer merging.
+            // Keep each VkBufferView alive until the submitting cycle completes.
+            for (size_t i{}; i < updateInfo->texelBindings.size(); ++i) {
+                const auto &texel = updateInfo->texelBindings[i];
+                const auto binding = texel.view.GetBinding(gpu);
+                const auto alignment = gpu.vkPhysicalDevice.getProperties().limits.minTexelBufferOffsetAlignment;
+                if (!binding.buffer || !binding.size || (alignment && binding.offset % alignment))
+                    throw exception("Invalid texel buffer backing or alignment (offset {}, size {})", binding.offset, binding.size);
+                auto view = std::make_shared<vk::raii::BufferView>(gpu.vkDevice, vk::BufferViewCreateInfo{
+                    .buffer = binding.buffer,
+                    .format = texel.format,
+                    .offset = binding.offset,
+                    .range = binding.size,
+                });
+                updateInfo->texelViews[i] = **view;
+                updateInfo->texelCycle->AttachObject(view);
+            }
+
             if constexpr (PushDescriptor) {
                 commandBuffer.pushDescriptorSetKHR(updateInfo->bindPoint, updateInfo->pipelineLayout, updateInfo->descriptorSetIndex, updateInfo->writes);
             } else {
@@ -268,7 +287,13 @@ namespace skyline::gpu::interconnect {
 
     struct SetPipelineFutureCmdImpl {
         void Record(GPU &gpu, vk::raii::CommandBuffer &commandBuffer) {
-            commandBuffer.bindPipeline(bindPoint, *pipeline.get());
+            const auto &readyPipeline = [&]() -> const vk::raii::Pipeline & {
+                if (pipeline.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+                    return pipeline.get();
+                diagnostics::ScopedStage timer{diagnostics::Stage::PipelineFuture};
+                return pipeline.get();
+            }();
+            commandBuffer.bindPipeline(bindPoint, *readyPipeline);
         }
 
         std::shared_future<vk::raii::Pipeline> pipeline;
