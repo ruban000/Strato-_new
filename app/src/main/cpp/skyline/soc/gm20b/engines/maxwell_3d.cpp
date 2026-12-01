@@ -495,6 +495,12 @@ namespace skyline::soc::gm20b::engine::maxwell3d {
     }
 
     void Maxwell3D::FlushEngineState() {
+        static u32 gpuTraceFlushEngineStateCount{};
+        if (gpuTraceFlushEngineStateCount < 32) {
+            LOGI("GPU trace: Maxwell3D FlushEngineState #{} (draw active: {}, constant buffer active: {})",
+                 ++gpuTraceFlushEngineStateCount, batchEnableState.drawActive, batchEnableState.constantBufferActive);
+        }
+
         FlushDeferredDraw();
 
         if (batchEnableState.constantBufferActive) {
