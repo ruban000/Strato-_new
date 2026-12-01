@@ -117,7 +117,14 @@ namespace skyline::soc::gm20b::engine::maxwell3d {
     __attribute__((always_inline)) void Maxwell3D::FlushDeferredDraw() {
         if (batchEnableState.drawActive) {
             batchEnableState.drawActive = false;
-            if (CheckRenderEnable())
+            bool renderEnabled{CheckRenderEnable()};
+            static u32 gpuTraceDeferredDrawCount{};
+            if (gpuTraceDeferredDrawCount < 32) {
+                LOGI("GPU trace: Maxwell3D deferred draw #{} (render enabled: {}, indexed: {}, topology: {}, count: {}, first: {}, instances: {}, vertex offset: {}, first instance: {})",
+                     ++gpuTraceDeferredDrawCount, renderEnabled, deferredDraw.indexed, static_cast<u32>(deferredDraw.drawTopology),
+                     deferredDraw.drawCount, deferredDraw.drawFirst, deferredDraw.instanceCount, deferredDraw.drawBaseVertex, deferredDraw.drawBaseInstance);
+            }
+            if (renderEnabled)
                 interconnect.Draw(deferredDraw.drawTopology, *registers.streamOutputEnable, deferredDraw.indexed, deferredDraw.drawCount, deferredDraw.drawFirst, deferredDraw.instanceCount, deferredDraw.drawBaseVertex, deferredDraw.drawBaseInstance);
             deferredDraw.instanceCount = 1;
         }
