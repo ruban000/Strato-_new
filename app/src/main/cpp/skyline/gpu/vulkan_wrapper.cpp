@@ -37,6 +37,8 @@ namespace skyline::gpu::diagnostics {
         std::vector<PassStats> passStats;
         uint64_t droppedPassSamples{};
         Counter maxRenderExtent{}, renderPixels{};
+        std::atomic_flag sampleLock = ATOMIC_FLAG_INIT;
+        std::atomic<uint64_t> lastPeriodicSampleNs{};
         uint64_t Take(Counter &counter) { return counter.exchange(0, std::memory_order_relaxed); }
         void Add(Counter &counter, uint64_t n = 1) { counter.fetch_add(n, std::memory_order_relaxed); }
         uint64_t Elapsed(Clock::time_point start) {
@@ -145,6 +147,8 @@ namespace skyline::gpu::diagnostics {
         }
     }
 
+    void MaybeWritePeriodicSample();
+
     PFN_vkGetInstanceProcAddr Install(PFN_vkGetInstanceProcAddr original, const std::string &reportPath) {
         if (!original) return original;
         realGipa = original;
@@ -186,10 +190,12 @@ namespace skyline::gpu::diagnostics {
         Add(sample.ns,nanoseconds); Add(sample.count);
         auto previous = sample.maxNs.load(std::memory_order_relaxed);
         while (previous < nanoseconds && !sample.maxNs.compare_exchange_weak(previous, nanoseconds, std::memory_order_relaxed)) {}
+        MaybeWritePeriodicSample();
     }
 
     void RecordCommand(Command command, uint64_t count) {
         Add(direct[static_cast<unsigned>(command)], count);
+        MaybeWritePeriodicSample();
     }
 
     void RecordCopyStages(double destinationSubmit, double sourceSubmit, double backing, double destinationFence,
@@ -210,6 +216,11 @@ namespace skyline::gpu::diagnostics {
     }
 
     void WriteFrameSample(const char *frameSample, uint32_t frames) {
+        if (sampleLock.test_and_set(std::memory_order_acquire))
+            return;
+        struct SampleUnlock {
+            ~SampleUnlock() { sampleLock.clear(std::memory_order_release); }
+        } sampleUnlock;
         const auto extent = Take(maxRenderExtent), pixels = Take(renderPixels);
         const double frameCount = frames ? frames : 1;
         auto d=Take(draws), ix=Take(indexed), ds=Take(dispatches), ba=Take(barriers), ib=Take(imageBarriers),
@@ -266,5 +277,22 @@ namespace skyline::gpu::diagnostics {
             }
             std::fclose(f);
         }
+    }
+
+    // Performance samples must not depend on PresentFrame(): a black-screen
+    // failure can prevent presentation entirely, which otherwise leaves the
+    // report with only its driver header. Emit a snapshot whenever GPU/host
+    // diagnostics are active, at most once every two seconds.
+    void MaybeWritePeriodicSample() {
+        const auto now = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+            Clock::now().time_since_epoch()).count());
+        auto previous = lastPeriodicSampleNs.load(std::memory_order_relaxed);
+        if (now - previous < 2000000000ULL ||
+            !lastPeriodicSampleNs.compare_exchange_strong(previous, now, std::memory_order_relaxed))
+            return;
+        char sample[96];
+        std::snprintf(sample, sizeof(sample), "periodic_sample=1 elapsed_since_boot_ms=%llu frames=0",
+                      static_cast<unsigned long long>(now / 1000000ULL));
+        WriteFrameSample(sample, 0);
     }
 }
