@@ -108,8 +108,8 @@ namespace skyline {
             gpuLogFile.open(path.parent_path() / "emulation_gpu.log", std::ios::trunc);
             if (gpuLogFile.is_open()) {
                 constexpr std::string_view header{
-                    "Strato dictionary-compressed GPU diagnostic log\\n"
-                    "Replace each token with its dictionary entry to decode.\\n"
+                    "Strato dictionary-compressed GPU diagnostic log\n"
+                    "Replace each token with its dictionary entry to decode.\n"
                     "~0~=GPU trace: | ~1~=WARNING | ~2~=ERROR | ~3~=INFO | ~4~=DEBUG | "
                     "~5~=Vulkan | ~6~=render-pass | ~7~=submission | ~8~=Maxwell3D | "
                     "~9~=GPFIFO | ~a~=pushbuffer | ~b~=Binder | ~c~=Buffer | "
@@ -117,7 +117,7 @@ namespace skyline {
                     "~h~=entered | ~i~=received | ~j~=prepared | ~k~=processing | "
                     "~l~=constant buffer | ~m~=draw active | ~n~=true | ~o~=false | "
                     "~p~=slot | ~q~=status | ~r~=frame | ~s~=worker | ~t~=command | "
-                    "~u~=engine | ~v~=graphics | ~w~=image | ~x~=queue | ~y~=success | ~z~=failed\\n\\n"};
+                    "~u~=engine | ~v~=graphics | ~w~=image | ~x~=queue | ~y~=success | ~z~=failed\n\n"};
                 gpuLogFile << header;
                 gpuLogBytes = header.size();
             }
@@ -249,7 +249,7 @@ namespace skyline {
                 ++gpuWarningCount;
             if (message.level == LogLevel::Error)
                 ++gpuErrorCount;
-            auto line{fmt::format("{:7} | {:>10} | {:^15} | {}\\n",
+            auto line{fmt::format("{:7} | {:>10} | {:^15} | {}\n",
                 levelTag[static_cast<u32>(message.level)],
                 duration_cast<microseconds>(message.time - start).count(),
                 message.threadContext->GetThreadName().data(), message.str)};
