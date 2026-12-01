@@ -378,7 +378,7 @@ namespace skyline::soc::gm20b {
             static bool loggedFirstGpfifoEntry{};
             static bool loggedFirstGpfifoProcessed{};
             static bool loggedFirstExecutorSubmit{};
-            gpEntries.Process([this, &channelLocked, &loggedFirstGpfifoEntry, &loggedFirstGpfifoProcessed](GpEntry gpEntry) {
+            gpEntries.Process([this, &channelLocked](GpEntry gpEntry) {
                 LOGD("Processing pushbuffer: 0x{:X}, Size: 0x{:X}", gpEntry.Address(), +gpEntry.size);
 
                 if (!loggedFirstGpfifoEntry) {
@@ -397,7 +397,7 @@ namespace skyline::soc::gm20b {
                     LOGI("GPU trace: GPFIFO worker finished processing first entry");
                     loggedFirstGpfifoProcessed = true;
                 }
-            }, [this, &channelLocked, &loggedFirstExecutorSubmit]() {
+            }, [this, &channelLocked]() {
                 // If we run out of GpEntries to process ensure we submit any remaining GPU work before waiting for more to arrive
                 LOGD("Finished processing pushbuffer batch");
                 if (channelLocked) {
