@@ -107,7 +107,17 @@ namespace skyline {
             logFile.open(path, std::ios::trunc);
             gpuLogFile.open(path.parent_path() / "emulation_gpu.log", std::ios::trunc);
             if (gpuLogFile.is_open()) {
-                constexpr std::string_view header{"Strato compact GPU diagnostic log\nGPU traces, warnings and errors only. Maximum size: 128 KiB.\n\n"};
+                constexpr std::string_view header{
+                    "Strato dictionary-compressed GPU diagnostic log\\n"
+                    "Replace each token with its dictionary entry to decode.\\n"
+                    "~0~=GPU trace: | ~1~=WARNING | ~2~=ERROR | ~3~=INFO | ~4~=DEBUG | "
+                    "~5~=Vulkan | ~6~=render-pass | ~7~=submission | ~8~=Maxwell3D | "
+                    "~9~=GPFIFO | ~a~=pushbuffer | ~b~=Binder | ~c~=Buffer | "
+                    "~d~=first | ~e~=completed | ~f~=starting | ~g~=queued | "
+                    "~h~=entered | ~i~=received | ~j~=prepared | ~k~=processing | "
+                    "~l~=constant buffer | ~m~=draw active | ~n~=true | ~o~=false | "
+                    "~p~=slot | ~q~=status | ~r~=frame | ~s~=worker | ~t~=command | "
+                    "~u~=engine | ~v~=graphics | ~w~=image | ~x~=queue | ~y~=success | ~z~=failed\\n\\n"};
                 gpuLogFile << header;
                 gpuLogBytes = header.size();
             }
@@ -239,10 +249,32 @@ namespace skyline {
                 ++gpuWarningCount;
             if (message.level == LogLevel::Error)
                 ++gpuErrorCount;
-            auto line{fmt::format("{:7} | {:>10} | {:^15} | {}\n",
+            auto line{fmt::format("{:7} | {:>10} | {:^15} | {}\\n",
                 levelTag[static_cast<u32>(message.level)],
                 duration_cast<microseconds>(message.time - start).count(),
                 message.threadContext->GetThreadName().data(), message.str)};
+
+            // Replace recurring diagnostic vocabulary with short dictionary tokens.
+            // The dictionary is written once in the file header; no external decoder is needed.
+            static constexpr std::array<std::pair<std::string_view, std::string_view>, 36> dictionary{{
+                {"GPU trace:", "~0~"}, {"WARNING", "~1~"}, {"ERROR", "~2~"}, {"INFO", "~3~"},
+                {"DEBUG", "~4~"}, {"Vulkan", "~5~"}, {"render-pass", "~6~"}, {"submission", "~7~"},
+                {"Maxwell3D", "~8~"}, {"GPFIFO", "~9~"}, {"pushbuffer", "~a~"}, {"Binder", "~b~"},
+                {"Buffer", "~c~"}, {"first", "~d~"}, {"completed", "~e~"}, {"starting", "~f~"},
+                {"queued", "~g~"}, {"entered", "~h~"}, {"received", "~i~"}, {"prepared", "~j~"},
+                {"processing", "~k~"}, {"constant buffer", "~l~"}, {"draw active", "~m~"},
+                {"true", "~n~"}, {"false", "~o~"}, {"slot", "~p~"}, {"status", "~q~"},
+                {"frame", "~r~"}, {"worker", "~s~"}, {"command", "~t~"}, {"engine", "~u~"},
+                {"graphics", "~v~"}, {"image", "~w~"}, {"queue", "~x~"}, {"success", "~y~"},
+                {"failed", "~z~"}
+            }};
+            for (const auto &[word, token] : dictionary) {
+                size_t position{};
+                while ((position = line.find(word, position)) != std::string::npos) {
+                    line.replace(position, word.size(), token);
+                    position += token.size();
+                }
+            }
             if (gpuLogBytes + line.size() > GpuLogMaxBytes) {
                 constexpr std::string_view marker{"\n[GPU diagnostic log truncated at 128 KiB]\n"};
                 gpuLogFile << marker;
