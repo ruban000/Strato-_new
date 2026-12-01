@@ -255,7 +255,7 @@ namespace skyline::soc::gm20b {
             static u32 loggedPushBufferMethodHeaders{};
             if (loggedPushBufferMethodHeaders < 12) {
                 LOGI("GPU trace: Pushbuffer method header #{} (raw: 0x{:08X}, method: 0x{:03X}, subchannel: {}, secOp: {}, count/immediate: {})",
-                     loggedPushBufferMethodHeaders + 1, methodHeader.raw, methodHeader.methodAddress,
+                     loggedPushBufferMethodHeaders + 1, methodHeader.raw, static_cast<u32>(methodHeader.methodAddress),
                      static_cast<u32>(methodHeader.methodSubChannel), static_cast<u32>(methodHeader.secOp),
                      methodHeader.secOp == PushBufferMethodHeader::SecOp::ImmdDataMethod
                          ? static_cast<u32>(methodHeader.immdData)
