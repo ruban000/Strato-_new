@@ -249,15 +249,18 @@ namespace skyline::gpu {
                     brokenSubgroupMaskExtractDynamic = true;
 
                 brokenSubgroupShuffle = true;
-                brokenFp32DenormFlush = true;
                 brokenSpirvVectorAccessChain = true;
                 maxGlobalPriority = vk::QueueGlobalPriorityEXT::eHigh;
                 break;
             }
 
             case vk::DriverId::eMesaTurnip: {
-                vkImageMutableFormatCostly = true; // Disables UBWC and forces linear tiling
-                adrenoRelaxedFormatAliasing = true;
+                // A610 reports this PCI-style device ID in Turnip. Use the
+                // standard Vulkan mutable-image path rather than relying on
+                // undocumented format reinterpretation of immutable images.
+                const bool strictImageFormats{deviceProperties.deviceID == 0x06010001};
+                vkImageMutableFormatCostly = !strictImageFormats;
+                adrenoRelaxedFormatAliasing = !strictImageFormats;
                 break;
             }
 

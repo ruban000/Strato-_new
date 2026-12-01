@@ -3,6 +3,8 @@
 // Copyright © 2022 Skyline Team and Contributors (https://github.com/skyline-emu/)
 
 #include <gpu/interconnect/command_executor.h>
+#include <gpu/vulkan_wrapper.h>
+#include <common/settings.h>
 #include <gpu/interconnect/conversion/quads.h>
 #include <gpu/interconnect/common/state_updater.h>
 #include <soc/gm20b/channel.h>
@@ -146,7 +148,7 @@ namespace skyline::gpu::interconnect::maxwell3d {
 
 
          auto *descUpdateInfo{[&]() -> DescriptorUpdateInfo * {
-             if (((oldPipeline == pipeline) || (oldPipeline && oldPipeline->CheckBindingMatch(pipeline))) && constantBuffers.quickBindEnabled) {
+             if (((oldPipeline == pipeline) || (oldPipeline && oldPipeline->CheckBindingMatch(pipeline))) && constantBuffers.quickBindEnabled && !pipeline->HasTexelBuffers()) {
                  // If bindings between the old and new pipelines are the same we can reuse the descriptor sets given that quick bind is enabled (meaning that no buffer updates or calls to non-graphics engines have occurred that could invalidate them)
                  if (constantBuffers.quickBind)
                      // If only a single constant buffer has been rebound between draws we can perform a partial descriptor update
@@ -226,6 +228,25 @@ namespace skyline::gpu::interconnect::maxwell3d {
 
         std::shared_ptr<TextureView> colorView{};
         std::shared_ptr<TextureView> depthStencilView{};
+        std::shared_ptr<TextureView> fullColorView{};
+        auto flushFullColor = [&] {
+            if (fullColorView) {
+                ctx.executor.AddClearColorSubpass(fullColorView.get(), clearEngineRegisters.colorClearValue);
+                fullColorView.reset();
+            }
+        };
+        auto independentMappings = [](const TextureView &color, const TextureView &depth) {
+            if (color.texture == depth.texture || !color.texture->guest || !depth.texture->guest)
+                return false;
+            for (const auto &a : color.texture->guest->mappings)
+                for (const auto &b : depth.texture->guest->mappings) {
+                    if (!a.valid() || !b.valid()) return false;
+                    if (reinterpret_cast<uintptr_t>(a.data()) < reinterpret_cast<uintptr_t>(b.data() + b.size()) &&
+                        reinterpret_cast<uintptr_t>(b.data()) < reinterpret_cast<uintptr_t>(a.data() + a.size()))
+                        return false;
+                }
+            return true;
+        };
 
         if (clearSurface.rEnable || clearSurface.gEnable || clearSurface.bEnable || clearSurface.aEnable) {
             if (auto view{activeState.GetColorRenderTargetForClear(ctx, clearSurface.mrtSelect)}) {
@@ -251,7 +272,7 @@ namespace skyline::gpu::interconnect::maxwell3d {
                     clearAttachments.push_back({.aspectMask = view->range.aspectMask, .clearValue = {clearEngineRegisters.colorClearValue}});
                     colorView = view;
                 } else {
-                    ctx.executor.AddClearColorSubpass(&*view, clearEngineRegisters.colorClearValue);
+                    fullColorView = view;
                 }
             }
         }
@@ -271,19 +292,29 @@ namespace skyline::gpu::interconnect::maxwell3d {
                 };
 
                 if (!clearAspectMask) {
+                    flushFullColor();
                     LOGW("Depth stencil RT used in clear lacks depth or stencil aspects"); // TODO: Drop this check after texman rework
                     return;
                 }
 
                 if (needsAttachmentClearCmd(view) || (clearAspectMask != view->range.aspectMask)) { // Subpass clears write to all aspects of the texture, so we can't use them when only one component is enabled
+                    flushFullColor();
                     clearAttachments.push_back({.aspectMask = clearAspectMask, .clearValue = clearValue});
                     depthStencilView = view;
+                } else if (ctx.executor.MergeFullClearsEnabled() && fullColorView &&
+                           fullColorView->texture->dimensions == view->texture->dimensions &&
+                           independentMappings(*fullColorView, *view)) {
+                    ctx.executor.AddClearColorDepthSubpass(fullColorView.get(), view.get(),
+                        clearEngineRegisters.colorClearValue, clearValue);
+                    fullColorView.reset();
                 } else {
+                    flushFullColor();
                     ctx.executor.AddClearDepthStencilSubpass(&*view, clearValue);
                 }
             }
         }
 
+        flushFullColor();
         if (!clearAttachments.empty()) {
             std::array<TextureView *, 1> colorAttachments{colorView ? &*colorView : nullptr};
             ctx.executor.AddSubpass([clearAttachments, clearRects](vk::raii::CommandBuffer &commandBuffer, const std::shared_ptr<FenceCycle> &, GPU &, vk::RenderPass, u32) {
@@ -296,19 +327,11 @@ namespace skyline::gpu::interconnect::maxwell3d {
 
     void Maxwell3D::Draw(engine::DrawTopology topology, bool transformFeedbackEnable, bool indexed, u32 count, u32 first, u32 instanceCount, u32 vertexOffset, u32 firstInstance) {
         TRACE_EVENT("gpu", "Draw", "indexed", indexed, "count", count, "instanceCount", instanceCount);
-        static u32 gpuTraceDrawEntryCount{};
-        bool traceDraw{gpuTraceDrawEntryCount < 32};
-        if (traceDraw) {
-            LOGI("GPU trace: interconnect Draw entered #{} (indexed: {}, topology: {}, count: {}, first: {}, instances: {}, vertex offset: {}, first instance: {})",
-                 ++gpuTraceDrawEntryCount, indexed, static_cast<u32>(topology), count, first, instanceCount, vertexOffset, firstInstance);
-        }
 
         StateUpdateBuilder builder{*ctx.executor.allocator};
         vk::PipelineStageFlags srcStageMask{}, dstStageMask{};
 
         PrepareDraw(builder, topology, indexed, false, first, count, srcStageMask, dstStageMask);
-        if (traceDraw)
-            LOGI("GPU trace: interconnect Draw PrepareDraw completed (count: {}, indexed: {})", count, indexed);
 
         if (directState.inputAssembly.NeedsQuadConversion()) {
             count = conversion::quads::GetIndexCount(count);
@@ -346,9 +369,6 @@ namespace skyline::gpu::interconnect::maxwell3d {
 
         constantBuffers.ResetQuickBind();
         ctx.executor.AddCheckpoint("Before draw");
-        if (traceDraw)
-            LOGI("GPU trace: interconnect Draw queued Vulkan subpass (count: {}, indexed: {}, render area: {}x{})",
-                 count, indexed, scissor.extent.width, scissor.extent.height);
         ctx.executor.AddSubpass([drawParams](vk::raii::CommandBuffer &commandBuffer, const std::shared_ptr<FenceCycle> &, GPU &gpu, vk::RenderPass, u32) {
             drawParams->stateUpdater.RecordAll(gpu, commandBuffer);
 
@@ -356,9 +376,9 @@ namespace skyline::gpu::interconnect::maxwell3d {
                 commandBuffer.beginTransformFeedbackEXT(0, {}, {});
 
             if (drawParams->indexed)
-                commandBuffer.drawIndexed(drawParams->count, drawParams->instanceCount, drawParams->first, static_cast<i32>(drawParams->vertexOffset), drawParams->firstInstance);
+                { diagnostics::RecordCommand(diagnostics::Command::Indexed); commandBuffer.drawIndexed(drawParams->count, drawParams->instanceCount, drawParams->first, static_cast<i32>(drawParams->vertexOffset), drawParams->firstInstance); }
             else
-                commandBuffer.draw(drawParams->count, drawParams->instanceCount, drawParams->first, drawParams->firstInstance);
+                { diagnostics::RecordCommand(diagnostics::Command::Draw); commandBuffer.draw(drawParams->count, drawParams->instanceCount, drawParams->first, drawParams->firstInstance); }
 
             if (drawParams->transformFeedbackEnable)
                 commandBuffer.endTransformFeedbackEXT(0, {}, {});
@@ -419,9 +439,9 @@ namespace skyline::gpu::interconnect::maxwell3d {
 
             auto indirectBinding{drawParams->indirectBuffer.GetBinding(gpu)};
             if (drawParams->indexed)
-                commandBuffer.drawIndexedIndirect(indirectBinding.buffer, indirectBinding.offset, drawParams->count, drawParams->stride);
+                { diagnostics::RecordCommand(diagnostics::Command::Indexed); commandBuffer.drawIndexedIndirect(indirectBinding.buffer, indirectBinding.offset, drawParams->count, drawParams->stride); }
             else
-                commandBuffer.drawIndirect(indirectBinding.buffer,  indirectBinding.offset, drawParams->count, drawParams->stride);
+                { diagnostics::RecordCommand(diagnostics::Command::Draw); commandBuffer.drawIndirect(indirectBinding.buffer,  indirectBinding.offset, drawParams->count, drawParams->stride); }
 
             if (drawParams->transformFeedbackEnable)
                 commandBuffer.endTransformFeedbackEXT(0, {}, {});
