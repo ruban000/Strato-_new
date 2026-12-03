@@ -141,6 +141,11 @@ namespace skyline::soc::gm20b::engine::maxwell3d {
                  registers.raw[method] == argument, static_cast<bool>(batchEnableState.drawActive),
                  static_cast<bool>(batchEnableState.constantBufferActive));
         }
+        auto traceDrawTrigger = [method, argument]() {
+            static u32 count{};
+            if (count < 64)
+                LOGI("GPU trace: Maxwell3D DRAW trigger #{} (method: 0x{:03X}, argument: 0x{:08X})", ++count, method, argument);
+        };
 
         if (method == ENGINE_STRUCT_OFFSET(mme, shadowRamControl)) [[unlikely]] {
             shadowRegisters.raw[method] = registers.raw[method] = argument;
@@ -214,21 +219,25 @@ namespace skyline::soc::gm20b::engine::maxwell3d {
                     })
 
                     ENGINE_CASE(drawVertexArrayBeginEndInstanceSubsequent, {
+                traceDrawTrigger();
                         deferredDraw.instanceCount++;
                         return;
                     })
 
                     ENGINE_CASE(drawIndexBuffer32BeginEndInstanceSubsequent, {
+                traceDrawTrigger();
                         deferredDraw.instanceCount++;
                         return;
                     })
 
                     ENGINE_CASE(drawIndexBuffer16BeginEndInstanceSubsequent, {
+                traceDrawTrigger();
                         deferredDraw.instanceCount++;
                         return;
                     })
 
                     ENGINE_CASE(drawIndexBuffer8BeginEndInstanceSubsequent, {
+                traceDrawTrigger();
                         deferredDraw.instanceCount++;
                         return;
                     })
@@ -302,6 +311,7 @@ namespace skyline::soc::gm20b::engine::maxwell3d {
             })
 
             ENGINE_STRUCT_CASE(drawVertexArray, count, {
+                traceDrawTrigger();
                 // Defer the draw until the first non-draw operation to allow for detecting instanced draws (see DeferredDrawState comment)
                 deferredDraw.Set(count, *registers.vertexArrayStart, 0,
                                  *registers.globalBaseInstanceIndex,
@@ -311,6 +321,7 @@ namespace skyline::soc::gm20b::engine::maxwell3d {
             })
 
             ENGINE_CASE(drawVertexArrayBeginEndInstanceFirst, {
+                traceDrawTrigger();
                 deferredDraw.Set(drawVertexArrayBeginEndInstanceFirst.count, drawVertexArrayBeginEndInstanceFirst.startIndex, 0,
                                  *registers.globalBaseInstanceIndex,
                                  ApplyTopologyOverride(drawVertexArrayBeginEndInstanceFirst.topology),
@@ -349,6 +360,7 @@ namespace skyline::soc::gm20b::engine::maxwell3d {
             })
 
             ENGINE_STRUCT_CASE(drawIndexBuffer, count, {
+                traceDrawTrigger();
                 // Defer the draw until the first non-draw operation to allow for detecting instanced draws (see DeferredDrawState comment)
                 deferredDraw.Set(count, registers.indexBuffer->first,
                                  *registers.globalBaseVertexIndex, *registers.globalBaseInstanceIndex,
@@ -358,6 +370,7 @@ namespace skyline::soc::gm20b::engine::maxwell3d {
             })
 
             ENGINE_CASE(drawIndexBuffer32BeginEndInstanceFirst, {
+                traceDrawTrigger();
                 deferredDraw.Set(drawIndexBuffer32BeginEndInstanceFirst.count, drawIndexBuffer32BeginEndInstanceFirst.first,
                                  *registers.globalBaseVertexIndex, *registers.globalBaseInstanceIndex,
                                  ApplyTopologyOverride(drawIndexBuffer32BeginEndInstanceFirst.topology),
@@ -367,6 +380,7 @@ namespace skyline::soc::gm20b::engine::maxwell3d {
             })
 
             ENGINE_CASE(drawIndexBuffer16BeginEndInstanceFirst, {
+                traceDrawTrigger();
                 deferredDraw.Set(drawIndexBuffer16BeginEndInstanceFirst.count, drawIndexBuffer16BeginEndInstanceFirst.first,
                                  *registers.globalBaseVertexIndex, *registers.globalBaseInstanceIndex,
                                  ApplyTopologyOverride(drawIndexBuffer16BeginEndInstanceFirst.topology),
@@ -376,6 +390,7 @@ namespace skyline::soc::gm20b::engine::maxwell3d {
             })
 
             ENGINE_CASE(drawIndexBuffer8BeginEndInstanceFirst, {
+                traceDrawTrigger();
                 deferredDraw.Set(drawIndexBuffer8BeginEndInstanceFirst.count, drawIndexBuffer8BeginEndInstanceFirst.first,
                                  *registers.globalBaseVertexIndex, *registers.globalBaseInstanceIndex,
                                  ApplyTopologyOverride(drawIndexBuffer8BeginEndInstanceFirst.topology),
