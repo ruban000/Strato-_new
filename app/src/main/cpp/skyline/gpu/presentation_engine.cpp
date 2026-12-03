@@ -107,6 +107,9 @@ namespace skyline::gpu {
     }
 
     void PresentationEngine::PresentFrame(const PresentableFrame &frame) {
+        static u32 gpuTracePresentFrameCount{};
+        if (gpuTracePresentFrameCount < 24)
+            LOGI("GPU trace: Android PresentFrame entered #{} (frame id: {})", ++gpuTracePresentFrameCount, frame.id);
         using Clock = std::chrono::steady_clock;
         auto ms = [](Clock::duration d) {
             return std::chrono::duration<double, std::milli>(d).count();
@@ -246,6 +249,10 @@ namespace skyline::gpu {
         {
             std::scoped_lock queueLock{gpu.queueMutex};
             presentLockDone = Clock::now();
+            static u32 gpuTraceVkPresentCount{};
+            if (gpuTraceVkPresentCount < 24)
+                LOGI("GPU trace: vkQueuePresentKHR begin #{} (frame id: {}, image index: {})",
+                     ++gpuTraceVkPresentCount, frame.id, nextImage.second);
             diagnostics::RecordCommand(diagnostics::Command::Present);
             std::ignore = gpu.vkQueue.presentKHR(vk::PresentInfoKHR{
                 .swapchainCount = 1,
@@ -254,6 +261,8 @@ namespace skyline::gpu {
                 .waitSemaphoreCount = 1,
                 .pWaitSemaphores = &*presentSemaphore,
             }); // We don't care about suboptimal images as they are caused by not respecting the transform hint, we handle transformations externally
+            if (gpuTraceVkPresentCount <= 24)
+                LOGI("GPU trace: vkQueuePresentKHR call returned (frame id: {})", frame.id);
         }
 
         const auto frameEnd = Clock::now();
@@ -491,6 +500,10 @@ namespace skyline::gpu {
         }
 
         diagnostics::ScopedStage enqueueTimer{diagnostics::Stage::PresentEnqueue};
+        static u32 gpuTracePresentEnqueueCount{};
+        if (gpuTracePresentEnqueueCount < 24)
+            LOGI("GPU trace: Android presentation frame enqueued #{} (texture: {}x{})",
+                 ++gpuTracePresentEnqueueCount, texture->texture->dimensions.width, texture->texture->dimensions.height);
         presentQueue.Push(PresentableFrame{
             texture,
             fence,
