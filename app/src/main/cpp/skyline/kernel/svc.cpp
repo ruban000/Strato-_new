@@ -141,6 +141,9 @@ namespace skyline::kernel::svc {
         u8 *source{reinterpret_cast<u8 *>(ctx.x1)};
         size_t size{ctx.x2};
 
+        LOGI("GPU/Memory trace: SvcMapMemory SVC args destination={} source={} size=0x{:X}",
+             fmt::ptr(destination), fmt::ptr(source), size);
+
         if (!util::IsPageAligned(destination) || !util::IsPageAligned(source)) [[unlikely]] {
             ctx.w0 = result::InvalidAddress;
             LOGW("Addresses not page aligned: 'source': {}, 'destination': {}, 'size': 0x{:X} bytes", fmt::ptr(source), fmt::ptr(destination), size);
