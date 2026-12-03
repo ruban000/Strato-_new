@@ -3,6 +3,7 @@
 
 #include <boost/functional/hash.hpp>
 #include <fstream>
+#include <atomic>
 #include <filesystem>
 #include <gpu.h>
 #include <common/trace.h>
@@ -219,6 +220,14 @@ namespace skyline::gpu {
             .pSubpasses = &subpassDescription,
         }};
 
+        static std::atomic<u32> gpuTracePipelineCompileCount{};
+        const u32 tracePipelineIndex{gpuTracePipelineCompileCount.fetch_add(1, std::memory_order_relaxed)};
+        const bool tracePipeline{tracePipelineIndex < 32};
+        if (tracePipeline)
+            LOGI("GPU trace: graphics pipeline creation begin #{} (shader stages: {}, color attachments: {}, depth format: {}, samples: {})",
+                 tracePipelineIndex + 1, pipelineDescIt->shaderStages.size(), pipelineDescIt->colorFormats.size(),
+                 static_cast<u32>(pipelineDescIt->depthStencilFormat), static_cast<u32>(pipelineDescIt->sampleCount));
+
         TRACE_EVENT("gpu", "VulkanGraphicsPipelineCompile");
         auto pipeline{[&] {
             diagnostics::ScopedStage timer{diagnostics::Stage::PipelineCompile};
@@ -239,6 +248,9 @@ namespace skyline::gpu {
             .subpass = 0,
         });
         }()};
+
+        if (tracePipeline)
+            LOGI("GPU trace: graphics pipeline creation completed #{}", tracePipelineIndex + 1);
 
         if (pipelineDescIt->destroyShaderModules)
             for (auto &shaderStage : pipelineDescIt->shaderStages)
@@ -279,6 +291,12 @@ namespace skyline::gpu {
             compilePendingDescs.emplace_back(state);
             return std::prev(compilePendingDescs.end());
         }()};
+
+        static std::atomic<u32> gpuTracePipelineQueueCount{};
+        const u32 traceQueueIndex{gpuTracePipelineQueueCount.fetch_add(1, std::memory_order_relaxed)};
+        if (traceQueueIndex < 32)
+            LOGI("GPU trace: graphics pipeline queued #{} (shader stages: {}, color attachments: {})",
+                 traceQueueIndex + 1, state.shaderStages.size(), state.colorFormats.size());
 
         const auto queuedAt = std::chrono::steady_clock::now();
         auto pipelineFuture{pool.submit([this, descIt, layout = *pipelineLayout, queuedAt]() {
