@@ -97,8 +97,8 @@ namespace skyline::soc::gm20b::engine {
         union MethodAddress {
             u32 raw;
             struct {
-                u16 address : 12;
-                u16 increment : 6;
+                u32 address : 12;
+                u32 increment : 6;
             };
         };
         static_assert(sizeof(MethodAddress) == sizeof(u32));
