@@ -632,44 +632,55 @@ namespace skyline::kernel {
     void MemoryManager::SvcUnmapMemory(span<u8> source, span<u8> destination) {
         std::unique_lock lock{mutex};
 
-        // Snapshot the complete source range before MapInternal changes the chunk map.
+        // Snapshot both ranges before MapInternal edits the chunk map. Source and
+        // destination descriptors can have different boundaries, so restore the
+        // source in segments using the matching destination permissions.
         std::vector<std::pair<u8 *, ChunkDescriptor>> sourceChunks;
+        std::vector<std::pair<u8 *, ChunkDescriptor>> destinationChunks;
         ForeachChunkInRange(source, [&](const std::pair<u8 *, ChunkDescriptor> &desc) {
             sourceChunks.push_back(desc);
         });
+        ForeachChunkInRange(destination, [&](const std::pair<u8 *, ChunkDescriptor> &desc) {
+            destinationChunks.push_back(desc);
+        });
 
-        static u32 traceCallCount{};
-        const bool traceThisCall{traceCallCount++ < 16};
-        if (traceThisCall) {
-            LOGI("GPU/Memory trace: SvcUnmapMemory enter source={}..{} destination={}..{} size=0x{:X} source_chunks={}",
-                 fmt::ptr(source.data()), fmt::ptr(source.end().base()),
-                 fmt::ptr(destination.data()), fmt::ptr(destination.end().base()),
-                 source.size(), sourceChunks.size());
-        }
+        size_t sourceIndex{};
+        size_t destinationIndex{};
+        size_t sourceOffset{};
+        size_t destinationOffset{};
+        size_t restoredSize{};
 
-        // Restore every source chunk in the requested range. MapMemory makes the
-        // borrowed source inaccessible; UnmapMemory restores user read/write access.
-        for (size_t i{}; i < sourceChunks.size(); ++i) {
-            auto &desc{sourceChunks[i]};
-            desc.second.permission = {true, true, false};
-            desc.second.attributes.isBorrowed = false;
-            if (traceThisCall && i < 8) {
-                LOGI("GPU/Memory trace: SvcUnmapMemory restore chunk={} address={} size=0x{:X}",
-                     i, fmt::ptr(desc.first), desc.second.size);
+        while (restoredSize < source.size()) {
+            auto &sourceChunk{sourceChunks[sourceIndex]};
+            auto &destinationChunk{destinationChunks[destinationIndex]};
+            const size_t segmentSize{std::min(sourceChunk.second.size - sourceOffset,
+                                              destinationChunk.second.size - destinationOffset)};
+
+            ChunkDescriptor restoredDescriptor{sourceChunk.second};
+            restoredDescriptor.size = segmentSize;
+            restoredDescriptor.permission = destinationChunk.second.permission;
+            restoredDescriptor.attributes.isBorrowed = false;
+            MapInternal({source.data() + restoredSize, restoredDescriptor});
+
+            restoredSize += segmentSize;
+            sourceOffset += segmentSize;
+            destinationOffset += segmentSize;
+
+            if (sourceOffset == sourceChunk.second.size) {
+                ++sourceIndex;
+                sourceOffset = 0;
             }
-            MapInternal(desc);
+            if (destinationOffset == destinationChunk.second.size) {
+                ++destinationIndex;
+                destinationOffset = 0;
+            }
         }
 
+        // UnmapMemory is followed by unmapping the destination stack range, so
+        // copy the complete alias contents back before that destination is freed.
         auto sourceHost{GetHostSpan(source)};
         auto destinationHost{GetHostSpan(destination)};
-        if (traceThisCall) {
-            LOGI("GPU/Memory trace: SvcUnmapMemory before memcpy sourceHost={} destinationHost={} size=0x{:X}",
-                 fmt::ptr(sourceHost.data()), fmt::ptr(destinationHost.data()), sourceHost.size());
-        }
         std::memcpy(sourceHost.data(), destinationHost.data(), sourceHost.size());
-
-        if (traceThisCall)
-            LOGI("GPU/Memory trace: SvcUnmapMemory complete restored_chunks={}", sourceChunks.size());
     }
 
     void MemoryManager::AddRef(std::shared_ptr<type::KMemory> ptr) {
