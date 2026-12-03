@@ -369,7 +369,7 @@ namespace skyline {
              * Implements the memory manager side functionality of svcMapMemory
              * @note Argument validity must be checked by the caller
              */
-            void SvcMapMemory(span<u8> source, span<u8> destination);
+            bool SvcMapMemory(span<u8> source, span<u8> destination);
 
             /**
              * Implements the memory manager side functionality of svcUnmapMemory
