@@ -174,6 +174,10 @@ namespace skyline::gpu::diagnostics {
                 properties.driverVersion);
             std::fclose(f);
         }
+        // Always emit a baseline row after driver detection. Periodic samples
+        // are otherwise event-triggered and a stalled GPU path can leave the
+        // report with only its header and driver line.
+        MaybeWritePeriodicSample();
     }
 
     void RecordPassTiming(uint32_t ordinal, PassProfile profile, uint64_t ns) {
