@@ -578,12 +578,28 @@ namespace skyline::kernel {
                 LOGE("Failed to free memory: {}", strerror(errno));
     }
 
-    void MemoryManager::SvcMapMemory(span<u8> source, span<u8> destination) {
+    bool MemoryManager::SvcMapMemory(span<u8> source, span<u8> destination) {
+        std::unique_lock lock{mutex};
+
+        // Validate every source chunk before changing the destination or source mappings.
+        bool mapAllowed{true};
+        u32 invalidMemoryState{};
+        ForeachChunkInRange(source, [&](std::pair<u8 *, ChunkDescriptor> &desc) {
+            if (!desc.second.state.mapAllowed) {
+                mapAllowed = false;
+                invalidMemoryState = desc.second.state.value;
+            }
+        });
+
+        if (!mapAllowed) [[unlikely]] {
+            LOGW("Source range contains memory that doesn't allow svcMapMemory: source={} size=0x{:X} MemoryState=0x{:X}",
+                 fmt::ptr(source.data()), source.size(), invalidMemoryState);
+            return false;
+        }
+
         LOGI("GPU/Memory trace: SvcMapMemory enter source={}..{} destination={}..{} size=0x{:X}",
              fmt::ptr(source.data()), fmt::ptr(source.end().base()),
              fmt::ptr(destination.data()), fmt::ptr(destination.end().base()), source.size());
-
-        std::unique_lock lock{mutex};
 
         LOGI("GPU/Memory trace: SvcMapMemory before destination MapInternal");
         MapInternal(std::pair<u8 *, ChunkDescriptor>(
@@ -609,6 +625,7 @@ namespace skyline::kernel {
             MapInternal(desc);
         });
         LOGI("GPU/Memory trace: SvcMapMemory complete");
+        return true;
     }
 
     void MemoryManager::SvcUnmapMemory(span<u8> source, span<u8> destination) {
