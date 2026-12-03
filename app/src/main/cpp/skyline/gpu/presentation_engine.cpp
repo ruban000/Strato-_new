@@ -250,7 +250,8 @@ namespace skyline::gpu {
             std::scoped_lock queueLock{gpu.queueMutex};
             presentLockDone = Clock::now();
             static u32 gpuTraceVkPresentCount{};
-            if (gpuTraceVkPresentCount < 24)
+            const bool traceThisPresent{gpuTraceVkPresentCount < 24};
+            if (traceThisPresent)
                 LOGI("GPU trace: vkQueuePresentKHR begin #{} (frame id: {}, image index: {})",
                      ++gpuTraceVkPresentCount, frame.id, nextImage.second);
             diagnostics::RecordCommand(diagnostics::Command::Present);
@@ -261,7 +262,7 @@ namespace skyline::gpu {
                 .waitSemaphoreCount = 1,
                 .pWaitSemaphores = &*presentSemaphore,
             }); // We don't care about suboptimal images as they are caused by not respecting the transform hint, we handle transformations externally
-            if (gpuTraceVkPresentCount <= 24)
+            if (traceThisPresent)
                 LOGI("GPU trace: vkQueuePresentKHR call returned (frame id: {})", frame.id);
         }
 
