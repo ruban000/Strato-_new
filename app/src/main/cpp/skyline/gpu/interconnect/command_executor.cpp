@@ -113,6 +113,10 @@ namespace skyline::gpu::interconnect {
     void CommandRecordThread::ProcessSlot(Slot *slot) {
         TRACE_EVENT_FMT("gpu", "ProcessSlot: {}, execution: {}", fmt::ptr(slot), u64{slot->executionTag});
         auto &gpu{*state.gpu};
+        static u32 gpuTraceRecordSlotCount{};
+        if (gpuTraceRecordSlotCount < 32)
+            LOGI("GPU trace: command record slot begin #{} (execution: {}, nodes: {})",
+                 ++gpuTraceRecordSlotCount, u64{slot->executionTag}, slot->nodes.size());
 
         vk::RenderPass lRenderPass;
         u32 subpassIndex;
@@ -185,6 +189,10 @@ namespace skyline::gpu::interconnect {
         slot->timestamps.End(slot->commandBuffer);
         slot->commandBuffer.end();
         }
+        static u32 gpuTraceRecordedSlotCount{};
+        if (gpuTraceRecordedSlotCount < 32)
+            LOGI("GPU trace: command buffer recording finished #{} (execution: {}, nodes: {})",
+                 ++gpuTraceRecordedSlotCount, u64{slot->executionTag}, slot->nodes.size());
         slot->ready = false;
 
         gpu.scheduler.SubmitCommandBuffer(slot->commandBuffer, slot->cycle);
