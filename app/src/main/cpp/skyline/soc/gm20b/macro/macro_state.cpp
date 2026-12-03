@@ -30,6 +30,11 @@ namespace skyline::soc::gm20b {
 
             u32 instanceCount{targetEngine->ReadMethodFromMacro(0xD1B) & *args[2]};
 
+            static u32 loggedHleDraws{};
+            if (loggedHleDraws < 32) {
+                LOGI("GPU trace: MME HLE DrawInstanced #{} (topology: {}, vertices: {}, instances: {}, first vertex: {}, first instance: {})",
+                     ++loggedHleDraws, *args[0], *args[1], instanceCount, *args[3], *args[4]);
+            }
             targetEngine->DrawInstanced(*args[0], *args[1], instanceCount, *args[3], *args[4]);
             return true;
         }
@@ -44,8 +49,18 @@ namespace skyline::soc::gm20b {
 
             if (topologyConversion || !args[1].dirty) {
                 u32 instanceCount{targetEngine->ReadMethodFromMacro(0xD1B) & *args[2]};
+                static u32 loggedHleIndexedDraws{};
+                if (loggedHleIndexedDraws < 32) {
+                    LOGI("GPU trace: MME HLE DrawIndexedInstanced #{} (topology: {}, indices: {}, instances: {}, first index: {}, base vertex: {}, first instance: {}, topology conversion: {})",
+                         ++loggedHleIndexedDraws, topology, *args[1], instanceCount, *args[4], *args[3], *args[5], topologyConversion);
+                }
                 targetEngine->DrawIndexedInstanced(topology, *args[1], instanceCount, *args[4], *args[3], *args[5]);
             } else {
+                static u32 loggedHleIndirectDraws{};
+                if (loggedHleIndirectDraws < 32) {
+                    LOGI("GPU trace: MME HLE DrawIndexedIndirect #{} (topology: {}, indirect argument address: {})",
+                         ++loggedHleIndirectDraws, topology, reinterpret_cast<uintptr_t>(args[1].argumentPtr));
+                }
                 targetEngine->DrawIndexedIndirect(topology, span(args[1].argumentPtr, 5).cast<u8>(), 1, 0);
             }
 
