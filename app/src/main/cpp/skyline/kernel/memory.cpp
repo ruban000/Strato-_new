@@ -2,6 +2,7 @@
 // Copyright © 2020 Skyline Team and Contributors (https://github.com/skyline-emu/)
 
 #include <fstream>
+#include <vector>
 #include <asm-generic/unistd.h>
 #include <fcntl.h>
 #include "memory.h"
@@ -631,24 +632,44 @@ namespace skyline::kernel {
     void MemoryManager::SvcUnmapMemory(span<u8> source, span<u8> destination) {
         std::unique_lock lock{mutex};
 
-        auto dstChunk = chunks.lower_bound(destination.data());
-        if (destination.data() < dstChunk->first)
-            --dstChunk;
-        while (dstChunk->second.state == memory::states::Unmapped)
-            ++dstChunk;
+        // Snapshot the complete source range before MapInternal changes the chunk map.
+        std::vector<std::pair<u8 *, ChunkDescriptor>> sourceChunks;
+        ForeachChunkInRange(source, [&](const std::pair<u8 *, ChunkDescriptor> &desc) {
+            sourceChunks.push_back(desc);
+        });
 
-        if ((destination.data() + destination.size()) > dstChunk->first) [[likely]] {
-            ForeachChunkInRange(span<u8>{source.data() + (dstChunk->first - destination.data()), dstChunk->second.size}, [&](std::pair<u8 *, ChunkDescriptor> &desc) __attribute__((always_inline)) {
-                desc.second.permission = dstChunk->second.permission;
-                desc.second.attributes.isBorrowed = false;
-                MapInternal(desc);
-            });
-
-            auto sourceHost{GetHostSpan(source)};
-            auto dstChunkHost{GetHostSpan(span<u8>{dstChunk->first, dstChunk->second.size})};
-            auto destinationOffset{dstChunk->first - destination.data()};
-            std::memcpy(sourceHost.data() + destinationOffset, dstChunkHost.data(), dstChunkHost.size());
+        static u32 traceCallCount{};
+        const bool traceThisCall{traceCallCount++ < 16};
+        if (traceThisCall) {
+            LOGI("GPU/Memory trace: SvcUnmapMemory enter source={}..{} destination={}..{} size=0x{:X} source_chunks={}",
+                 fmt::ptr(source.data()), fmt::ptr(source.end().base()),
+                 fmt::ptr(destination.data()), fmt::ptr(destination.end().base()),
+                 source.size(), sourceChunks.size());
         }
+
+        // Restore every source chunk in the requested range. MapMemory makes the
+        // borrowed source inaccessible; UnmapMemory restores user read/write access.
+        for (size_t i{}; i < sourceChunks.size(); ++i) {
+            auto &desc{sourceChunks[i]};
+            desc.second.permission = {true, true, false};
+            desc.second.attributes.isBorrowed = false;
+            if (traceThisCall && i < 8) {
+                LOGI("GPU/Memory trace: SvcUnmapMemory restore chunk={} address={} size=0x{:X}",
+                     i, fmt::ptr(desc.first), desc.second.size);
+            }
+            MapInternal(desc);
+        }
+
+        auto sourceHost{GetHostSpan(source)};
+        auto destinationHost{GetHostSpan(destination)};
+        if (traceThisCall) {
+            LOGI("GPU/Memory trace: SvcUnmapMemory before memcpy sourceHost={} destinationHost={} size=0x{:X}",
+                 fmt::ptr(sourceHost.data()), fmt::ptr(destinationHost.data()), sourceHost.size());
+        }
+        std::memcpy(sourceHost.data(), destinationHost.data(), sourceHost.size());
+
+        if (traceThisCall)
+            LOGI("GPU/Memory trace: SvcUnmapMemory complete restored_chunks={}", sourceChunks.size());
     }
 
     void MemoryManager::AddRef(std::shared_ptr<type::KMemory> ptr) {
