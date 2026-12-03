@@ -174,14 +174,10 @@ namespace skyline::kernel::svc {
             return;
         }
 
-        auto chunk{state.process->memory.GetChunk(source)};
-        if (!chunk->second.state.mapAllowed) [[unlikely]] {
+        if (!state.process->memory.SvcMapMemory(span<u8>{source, size}, span<u8>{destination, size})) [[unlikely]] {
             ctx.w0 = result::InvalidState;
-            LOGW("Source doesn't allow usage of svcMapMemory: 'source': {}, 'size': {}, MemoryState: 0x{:X}", fmt::ptr(source), size, chunk->second.state.value);
             return;
         }
-
-        state.process->memory.SvcMapMemory(span<u8>{source, size}, span<u8>{destination, size});
 
         LOGD("Mapped range {} - {} to {} - {} (Size: 0x{:X} bytes)", fmt::ptr(source), fmt::ptr(source + size), fmt::ptr(destination), fmt::ptr(destination + size), size);
         ctx.w0 = Result{};
