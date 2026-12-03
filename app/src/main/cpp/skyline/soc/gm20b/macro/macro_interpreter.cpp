@@ -198,10 +198,16 @@ namespace skyline::soc::gm20b::engine {
     }
 
     __attribute__((always_inline)) void MacroInterpreter::Send(u32 pArgument) {
+        // Keep enough MME output history to cover later macros. The old 64-entry
+        // cap was reached during constant-buffer setup, hiding methods emitted
+        // by subsequent macros that may contain the first draw commands.
         static u32 loggedMacroMethodSends{};
-        if (loggedMacroMethodSends < 64) {
-            LOGI("GPU trace: MME interpreter emitted method #{} (method: 0x{:03X}, argument: 0x{:08X})",
-                 loggedMacroMethodSends + 1, static_cast<u32>(methodAddress.address), pArgument);
+        if (loggedMacroMethodSends < 512) {
+            LOGI("GPU trace: MME interpreter emitted method #{} (macro offset: 0x{:X}, instruction offset: 0x{:X}, method: 0x{:03X}, increment: {}, argument: 0x{:08X})",
+                 loggedMacroMethodSends + 1,
+                 static_cast<size_t>(opcode - macroCode.data()),
+                 static_cast<size_t>(opcode - macroCode.data()),
+                 static_cast<u32>(methodAddress.address), static_cast<u32>(methodAddress.increment), pArgument);
             loggedMacroMethodSends++;
         }
         engine->CallMethodFromMacro(methodAddress.address, pArgument);
