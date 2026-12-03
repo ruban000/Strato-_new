@@ -11,6 +11,8 @@
 #include <vector>
 
 namespace skyline::gpu::diagnostics {
+    void MaybeWritePeriodicSample();
+
     namespace {
         using Counter = std::atomic<uint64_t>;
         using Clock = std::chrono::steady_clock;
@@ -40,7 +42,13 @@ namespace skyline::gpu::diagnostics {
         std::atomic_flag sampleLock = ATOMIC_FLAG_INIT;
         std::atomic<uint64_t> lastPeriodicSampleNs{};
         uint64_t Take(Counter &counter) { return counter.exchange(0, std::memory_order_relaxed); }
-        void Add(Counter &counter, uint64_t n = 1) { counter.fetch_add(n, std::memory_order_relaxed); }
+        void Add(Counter &counter, uint64_t n = 1) {
+            counter.fetch_add(n, std::memory_order_relaxed);
+            // Dispatch hooks and direct counters must also wake the sampler.
+            // Otherwise a game that never reaches RecordStage/RecordCommand
+            // can leave the report with only its driver header.
+            MaybeWritePeriodicSample();
+        }
         uint64_t Elapsed(Clock::time_point start) {
             return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - start).count());
         }
@@ -146,8 +154,6 @@ namespace skyline::gpu::diagnostics {
             return original;
         }
     }
-
-    void MaybeWritePeriodicSample();
 
     PFN_vkGetInstanceProcAddr Install(PFN_vkGetInstanceProcAddr original, const std::string &reportPath) {
         if (!original) return original;
