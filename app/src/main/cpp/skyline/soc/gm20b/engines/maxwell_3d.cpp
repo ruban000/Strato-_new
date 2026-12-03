@@ -138,8 +138,8 @@ namespace skyline::soc::gm20b::engine::maxwell3d {
         if (gpuTraceMaxwellMethodCount < 128) {
             LOGI("GPU trace: Maxwell3D method #{} (method: 0x{:03X}, argument: 0x{:08X}, previous: 0x{:08X}, redundant: {}, draw active: {}, constant buffer active: {})",
                  ++gpuTraceMaxwellMethodCount, method, argument, registers.raw[method],
-                 registers.raw[method] == argument, batchEnableState.drawActive,
-                 batchEnableState.constantBufferActive);
+                 registers.raw[method] == argument, static_cast<bool>(batchEnableState.drawActive),
+                 static_cast<bool>(batchEnableState.constantBufferActive));
         }
 
         if (method == ENGINE_STRUCT_OFFSET(mme, shadowRamControl)) [[unlikely]] {
