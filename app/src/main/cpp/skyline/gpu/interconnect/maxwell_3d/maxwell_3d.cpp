@@ -327,11 +327,19 @@ namespace skyline::gpu::interconnect::maxwell3d {
 
     void Maxwell3D::Draw(engine::DrawTopology topology, bool transformFeedbackEnable, bool indexed, u32 count, u32 first, u32 instanceCount, u32 vertexOffset, u32 firstInstance) {
         TRACE_EVENT("gpu", "Draw", "indexed", indexed, "count", count, "instanceCount", instanceCount);
+        static u32 gpuTraceDrawEntryCount{};
+        if (gpuTraceDrawEntryCount < 32)
+            LOGI("GPU trace: interconnect Draw entry #{} (indexed: {}, topology: {}, count: {}, first: {}, instances: {}, vertex offset: {}, first instance: {})",
+                 ++gpuTraceDrawEntryCount, indexed, static_cast<u32>(topology), count, first, instanceCount, vertexOffset, firstInstance);
 
         StateUpdateBuilder builder{*ctx.executor.allocator};
         vk::PipelineStageFlags srcStageMask{}, dstStageMask{};
 
         PrepareDraw(builder, topology, indexed, false, first, count, srcStageMask, dstStageMask);
+        static u32 gpuTracePrepareDrawCount{};
+        if (gpuTracePrepareDrawCount < 32)
+            LOGI("GPU trace: interconnect PrepareDraw completed #{} (indexed: {}, count: {})",
+                 ++gpuTracePrepareDrawCount, indexed, count);
 
         if (directState.inputAssembly.NeedsQuadConversion()) {
             count = conversion::quads::GetIndexCount(count);
@@ -370,7 +378,13 @@ namespace skyline::gpu::interconnect::maxwell3d {
         constantBuffers.ResetQuickBind();
         ctx.executor.AddCheckpoint("Before draw");
         ctx.executor.AddSubpass([drawParams](vk::raii::CommandBuffer &commandBuffer, const std::shared_ptr<FenceCycle> &, GPU &gpu, vk::RenderPass, u32) {
+            static u32 gpuTraceDrawRecordCount{};
+            if (gpuTraceDrawRecordCount < 32)
+                LOGI("GPU trace: Vulkan draw recording callback entered #{} (indexed: {}, count: {}, instances: {})",
+                     ++gpuTraceDrawRecordCount, drawParams->indexed, drawParams->count, drawParams->instanceCount);
             drawParams->stateUpdater.RecordAll(gpu, commandBuffer);
+            if (gpuTraceDrawRecordCount <= 32)
+                LOGI("GPU trace: Vulkan draw state recorded (indexed: {}, count: {})", drawParams->indexed, drawParams->count);
 
             if (drawParams->transformFeedbackEnable)
                 commandBuffer.beginTransformFeedbackEXT(0, {}, {});
