@@ -188,6 +188,12 @@ namespace skyline::soc::gm20b::engine::maxwell3d {
                     default:
                         // When a method other than constant buffer update is called submit our submit the previously built-up update as a batch
                         registers.raw[method] = origRegisterValue;
+                        static u32 gpuTraceInlineConstantBufferFlushCount{};
+                        if (gpuTraceInlineConstantBufferFlushCount < 16) {
+                            LOGI("GPU trace: Maxwell3D MME/engine constant-buffer flush #{} (trigger method: 0x{:03X}, trigger argument: 0x{:08X}, start offset: 0x{:X}, words: {})",
+                                 ++gpuTraceInlineConstantBufferFlushCount, method, argument,
+                                 batchLoadConstantBuffer.startOffset, batchLoadConstantBuffer.buffer.size());
+                        }
                         interconnect.DisableQuickConstantBufferBind();
                         interconnect.LoadConstantBuffer(batchLoadConstantBuffer.buffer, batchLoadConstantBuffer.startOffset);
                         batchEnableState.constantBufferActive = false;
@@ -551,6 +557,12 @@ namespace skyline::soc::gm20b::engine::maxwell3d {
         FlushDeferredDraw();
 
         if (batchEnableState.constantBufferActive) {
+            static u32 gpuTraceEngineConstantBufferFlushCount{};
+            if (gpuTraceEngineConstantBufferFlushCount < 16) {
+                LOGI("GPU trace: Maxwell3D FlushEngineState constant-buffer flush #{} (start offset: 0x{:X}, words: {})",
+                     ++gpuTraceEngineConstantBufferFlushCount, batchLoadConstantBuffer.startOffset,
+                     batchLoadConstantBuffer.buffer.size());
+            }
             interconnect.LoadConstantBuffer(batchLoadConstantBuffer.buffer, batchLoadConstantBuffer.startOffset);
             batchEnableState.constantBufferActive = false;
             batchLoadConstantBuffer.Reset();
@@ -579,7 +591,27 @@ namespace skyline::soc::gm20b::engine::maxwell3d {
     }
 
     void Maxwell3D::CallMethodFromMacro(u32 method, u32 argument) {
+        // Keep this trace independent from HandleMethod's regular-method limit:
+        // MME-generated writes can occur much later in game startup.
+        static u32 gpuTraceMacroMethodCount{};
+        const bool traceThisMethod{gpuTraceMacroMethodCount < 128};
+        const u32 traceIndex{traceThisMethod ? ++gpuTraceMacroMethodCount : gpuTraceMacroMethodCount};
+        const u32 previousValue{registers.raw[method]};
+        const bool drawActiveBefore{batchEnableState.drawActive};
+        const bool constantBufferActiveBefore{batchEnableState.constantBufferActive};
+
+        if (traceThisMethod) {
+            LOGI("GPU trace: Maxwell3D MME dispatch #{} (method: 0x{:03X}, argument: 0x{:08X}, previous: 0x{:08X}, draw active before: {}, constant buffer active before: {})",
+                 traceIndex, method, argument, previousValue, drawActiveBefore, constantBufferActiveBefore);
+        }
+
         HandleMethod(method, argument);
+
+        if (traceThisMethod) {
+            LOGI("GPU trace: Maxwell3D MME dispatch complete #{} (method: 0x{:03X}, register: 0x{:08X}, draw active after: {}, constant buffer active after: {})",
+                 traceIndex, method, registers.raw[method], static_cast<bool>(batchEnableState.drawActive),
+                 static_cast<bool>(batchEnableState.constantBufferActive));
+        }
     }
 
     u32 Maxwell3D::ReadMethodFromMacro(u32 method) {
