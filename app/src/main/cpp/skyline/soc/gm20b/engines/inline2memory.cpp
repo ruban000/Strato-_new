@@ -12,7 +12,10 @@ namespace skyline::soc::gm20b::engine {
 
     void Inline2MemoryBackend::LaunchDma(Inline2MemoryBackend::RegisterState &state) {
         writeOffset = 0;
-        size_t targetSizeWords{(state.lineCount * util::AlignUp(state.lineLengthIn, 4)) / 4};
+        // I2M receives 32-bit words, so each source row is padded to a 4-byte
+        // boundary even when lineLengthIn itself is not word-aligned.
+        size_t lineStride{util::AlignUp(state.lineLengthIn, 4)};
+        size_t targetSizeWords{(state.lineCount * lineStride) / 4};
         buffer.resize(targetSizeWords);
     }
 
@@ -26,7 +29,7 @@ namespace skyline::soc::gm20b::engine {
 
             auto srcBuffer{span{buffer}.cast<u8>()};
             for (u32 line{}, pitchOffset{}; line < state.lineCount; ++line, pitchOffset += state.pitchOut)
-                interconnect.Upload(u64{state.offsetOut + pitchOffset}, srcBuffer.subspan(state.lineLengthIn * line, state.lineLengthIn));
+                interconnect.Upload(u64{state.offsetOut + pitchOffset}, srcBuffer.subspan(lineStride * line, state.lineLengthIn));
 
         } else {
             channelCtx.executor.Submit();
@@ -41,17 +44,17 @@ namespace skyline::soc::gm20b::engine {
             auto inlineCopy{[&](u8 *dst){
                 // The I2M engine only supports a formatBpb of 1
                 if ((srcDimensions.width != dstDimensions.width) || (srcDimensions.height != dstDimensions.height))
-                    gpu::texture::CopyLinearToBlockLinearSubrect(srcDimensions, dstDimensions,
-                                                                 1, 1, 1,
-                                                                 state.dstBlockSize.Height(), state.dstBlockSize.Depth(),
-                                                                 span{buffer}.cast<u8>().data(), dst,
-                                                                 state.originBytesX, state.originSamplesY
+                    gpu::texture::CopyPitchToBlockLinearSubrect(srcDimensions, dstDimensions,
+                                                                1, 1, 1, static_cast<u32>(lineStride),
+                                                                state.dstBlockSize.Height(), state.dstBlockSize.Depth(),
+                                                                span{buffer}.cast<u8>().data(), dst,
+                                                                state.originBytesX, state.originSamplesY
                     );
                 else
-                    gpu::texture::CopyLinearToBlockLinear(dstDimensions,
-                                                          1, 1, 1,
-                                                          state.dstBlockSize.Height(), state.dstBlockSize.Depth(),
-                                                          span{buffer}.cast<u8>().data(), dst
+                    gpu::texture::CopyPitchToBlockLinear(dstDimensions,
+                                                         1, 1, 1, static_cast<u32>(lineStride),
+                                                         state.dstBlockSize.Height(), state.dstBlockSize.Depth(),
+                                                         span{buffer}.cast<u8>().data(), dst
                     );
             }};
 
