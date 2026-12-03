@@ -379,11 +379,12 @@ namespace skyline::gpu::interconnect::maxwell3d {
         ctx.executor.AddCheckpoint("Before draw");
         ctx.executor.AddSubpass([drawParams](vk::raii::CommandBuffer &commandBuffer, const std::shared_ptr<FenceCycle> &, GPU &gpu, vk::RenderPass, u32) {
             static u32 gpuTraceDrawRecordCount{};
-            if (gpuTraceDrawRecordCount < 32)
+            const bool traceThisDraw{gpuTraceDrawRecordCount < 32};
+            if (traceThisDraw)
                 LOGI("GPU trace: Vulkan draw recording callback entered #{} (indexed: {}, count: {}, instances: {})",
                      ++gpuTraceDrawRecordCount, drawParams->indexed, drawParams->count, drawParams->instanceCount);
             drawParams->stateUpdater.RecordAll(gpu, commandBuffer);
-            if (gpuTraceDrawRecordCount <= 32)
+            if (traceThisDraw)
                 LOGI("GPU trace: Vulkan draw state recorded (indexed: {}, count: {})", drawParams->indexed, drawParams->count);
 
             if (drawParams->transformFeedbackEnable)
