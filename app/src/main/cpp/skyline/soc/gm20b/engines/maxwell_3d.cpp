@@ -131,6 +131,17 @@ namespace skyline::soc::gm20b::engine::maxwell3d {
     }
 
     __attribute__((always_inline)) void Maxwell3D::HandleMethod(u32 method, u32 argument) {
+        // Keep a bounded INFO trace of the actual Maxwell3D register writes. This
+        // shows whether draw-triggering methods reach the engine, even when the
+        // deferred-draw state never becomes active.
+        static u32 gpuTraceMaxwellMethodCount{};
+        if (gpuTraceMaxwellMethodCount < 128) {
+            LOGI("GPU trace: Maxwell3D method #{} (method: 0x{:03X}, argument: 0x{:08X}, previous: 0x{:08X}, redundant: {}, draw active: {}, constant buffer active: {})",
+                 ++gpuTraceMaxwellMethodCount, method, argument, registers.raw[method],
+                 registers.raw[method] == argument, batchEnableState.drawActive,
+                 batchEnableState.constantBufferActive);
+        }
+
         if (method == ENGINE_STRUCT_OFFSET(mme, shadowRamControl)) [[unlikely]] {
             shadowRegisters.raw[method] = registers.raw[method] = argument;
             return;
