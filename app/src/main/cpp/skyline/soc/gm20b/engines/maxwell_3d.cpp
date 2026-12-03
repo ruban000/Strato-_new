@@ -147,6 +147,15 @@ namespace skyline::soc::gm20b::engine::maxwell3d {
                 LOGI("GPU trace: Maxwell3D DRAW trigger #{} (method: 0x{:03X}, argument: 0x{:08X})", ++count, method, argument);
         };
 
+        auto traceDrawActivation = [this, method, argument]() {
+            static u32 count{};
+            if (count < 64) {
+                LOGI("GPU trace: Maxwell3D draw state activated #{} (method: 0x{:03X}, argument: 0x{:08X}, count: {}, first: {}, instances: {}, indexed: {}, topology: {})",
+                     ++count, method, argument, deferredDraw.drawCount, deferredDraw.drawFirst,
+                     deferredDraw.instanceCount, deferredDraw.indexed, static_cast<u32>(deferredDraw.drawTopology));
+            }
+        };
+
         if (method == ENGINE_STRUCT_OFFSET(mme, shadowRamControl)) [[unlikely]] {
             shadowRegisters.raw[method] = registers.raw[method] = argument;
             return;
@@ -318,6 +327,7 @@ namespace skyline::soc::gm20b::engine::maxwell3d {
                                  ApplyTopologyOverride(registers.begin->op),
                                  false);
                 batchEnableState.drawActive = true;
+                traceDrawActivation();
             })
 
             ENGINE_CASE(drawVertexArrayBeginEndInstanceFirst, {
@@ -328,6 +338,7 @@ namespace skyline::soc::gm20b::engine::maxwell3d {
                                  false);
                 deferredDraw.instanceCount = 1;
                 batchEnableState.drawActive = true;
+                traceDrawActivation();
             })
 
             ENGINE_CASE(drawVertexArrayBeginEndInstanceSubsequent, {
@@ -337,6 +348,7 @@ namespace skyline::soc::gm20b::engine::maxwell3d {
                                  false);
                 deferredDraw.instanceCount++;
                 batchEnableState.drawActive = true;
+                traceDrawActivation();
             })
 
             ENGINE_STRUCT_CASE(drawInlineIndex4X8, index0, {
@@ -367,6 +379,7 @@ namespace skyline::soc::gm20b::engine::maxwell3d {
                                  ApplyTopologyOverride(registers.begin->op),
                                  true);
                 batchEnableState.drawActive = true;
+                traceDrawActivation();
             })
 
             ENGINE_CASE(drawIndexBuffer32BeginEndInstanceFirst, {
@@ -377,6 +390,7 @@ namespace skyline::soc::gm20b::engine::maxwell3d {
                                  true);
                 deferredDraw.instanceCount = 1;
                 batchEnableState.drawActive = true;
+                traceDrawActivation();
             })
 
             ENGINE_CASE(drawIndexBuffer16BeginEndInstanceFirst, {
@@ -387,6 +401,7 @@ namespace skyline::soc::gm20b::engine::maxwell3d {
                                  true);
                 deferredDraw.instanceCount = 1;
                 batchEnableState.drawActive = true;
+                traceDrawActivation();
             })
 
             ENGINE_CASE(drawIndexBuffer8BeginEndInstanceFirst, {
@@ -397,6 +412,7 @@ namespace skyline::soc::gm20b::engine::maxwell3d {
                                  true);
                 deferredDraw.instanceCount = 1;
                 batchEnableState.drawActive = true;
+                traceDrawActivation();
             })
 
             ENGINE_CASE(drawIndexBuffer32BeginEndInstanceSubsequent, {
@@ -406,6 +422,7 @@ namespace skyline::soc::gm20b::engine::maxwell3d {
                                  true);
                 deferredDraw.instanceCount++;
                 batchEnableState.drawActive = true;
+                traceDrawActivation();
             })
 
             ENGINE_CASE(drawIndexBuffer16BeginEndInstanceSubsequent, {
@@ -415,6 +432,7 @@ namespace skyline::soc::gm20b::engine::maxwell3d {
                                  true);
                 deferredDraw.instanceCount++;
                 batchEnableState.drawActive = true;
+                traceDrawActivation();
             })
 
             ENGINE_CASE(drawIndexBuffer8BeginEndInstanceSubsequent, {
@@ -424,6 +442,7 @@ namespace skyline::soc::gm20b::engine::maxwell3d {
                                  true);
                 deferredDraw.instanceCount++;
                 batchEnableState.drawActive = true;
+                traceDrawActivation();
             })
 
             ENGINE_STRUCT_CASE(semaphore, info, {
