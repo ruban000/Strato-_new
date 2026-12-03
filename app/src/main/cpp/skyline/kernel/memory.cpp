@@ -579,8 +579,13 @@ namespace skyline::kernel {
     }
 
     void MemoryManager::SvcMapMemory(span<u8> source, span<u8> destination) {
+        LOGI("GPU/Memory trace: SvcMapMemory enter source={}..{} destination={}..{} size=0x{:X}",
+             fmt::ptr(source.data()), fmt::ptr(source.end().base()),
+             fmt::ptr(destination.data()), fmt::ptr(destination.end().base()), source.size());
+
         std::unique_lock lock{mutex};
 
+        LOGI("GPU/Memory trace: SvcMapMemory before destination MapInternal");
         MapInternal(std::pair<u8 *, ChunkDescriptor>(
             destination.data(), {
                 .size = destination.size(),
@@ -588,16 +593,22 @@ namespace skyline::kernel {
                 .state = memory::states::Stack,
                 .isSrcMergeDisallowed = true
             }));
+        LOGI("GPU/Memory trace: SvcMapMemory after destination MapInternal");
 
         auto sourceHost{GetHostSpan(source)};
         auto destinationHost{GetHostSpan(destination)};
+        LOGI("GPU/Memory trace: SvcMapMemory before memcpy sourceHost={} destinationHost={} size=0x{:X}",
+             fmt::ptr(sourceHost.data()), fmt::ptr(destinationHost.data()), sourceHost.size());
         std::memcpy(destinationHost.data(), sourceHost.data(), sourceHost.size());
+        LOGI("GPU/Memory trace: SvcMapMemory after memcpy");
 
+        LOGI("GPU/Memory trace: SvcMapMemory before source chunk remap");
         ForeachChunkInRange(source, [&](std::pair<u8 *, ChunkDescriptor> &desc) __attribute__((always_inline)) {
             desc.second.permission = {false, false, false};
             desc.second.attributes.isBorrowed = true;
             MapInternal(desc);
         });
+        LOGI("GPU/Memory trace: SvcMapMemory complete");
     }
 
     void MemoryManager::SvcUnmapMemory(span<u8> source, span<u8> destination) {
