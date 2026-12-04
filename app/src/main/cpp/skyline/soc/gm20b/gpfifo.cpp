@@ -179,6 +179,9 @@ namespace skyline::soc::gm20b {
             case SubchannelId::Copy:
                 channelCtx.maxwellDma.CallMethodBatchNonInc(method, arguments);
                 break;
+            case SubchannelId::TwoD:
+                channelCtx.fermi2D.CallMethodBatchNonInc(method, arguments);
+                break;
             default:
                 LOGW("Called method 0x{:X} in unimplemented engine 0x{:X} with batch args", method, subChannel);
                 break;

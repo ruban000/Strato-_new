@@ -80,4 +80,9 @@ namespace skyline::soc::gm20b::engine::fermi2d {
 
         HandleMethod(method, argument);
     }
+
+    void Fermi2D::CallMethodBatchNonInc(u32 method, span<u32> arguments) {
+        for (u32 argument : arguments)
+            HandleMethod(method, argument);
+    }
 }
