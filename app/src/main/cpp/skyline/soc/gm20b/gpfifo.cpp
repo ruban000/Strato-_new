@@ -219,16 +219,13 @@ namespace skyline::soc::gm20b {
         // one-word GPFIFO entry is a pushbuffer payload, not a control opcode.
         static u32 loggedPushBufferPayloads{};
         if (loggedPushBufferPayloads < 64) {
-            const size_t wordCount{std::min<size_t>(pushBuffer.size(), 8)};
-            std::string words;
-            for (size_t i{}; i < wordCount; i++) {
-                if (i)
-                    words += ", ";
-                words += fmt::format("[{}]=0x{:08X}", i, pushBuffer[i]);
-            }
-            LOGI("GPU trace: GPFIFO pushbuffer payload #{} (address: 0x{:X}, words: {}, raw entry: 0x{:08X}:0x{:08X}, data: {})",
+            LOGI("GPU trace: GPFIFO pushbuffer payload #{} (address: 0x{:X}, words: {}, raw entry: 0x{:08X}:0x{:08X})",
                  ++loggedPushBufferPayloads, gpEntry.Address(), pushBuffer.size(),
-                 gpEntry.entry1, gpEntry.entry0, words);
+                 gpEntry.entry1, gpEntry.entry0);
+            const size_t wordCount{std::min<size_t>(pushBuffer.size(), 8)};
+            for (size_t i{}; i < wordCount; i++)
+                LOGI("GPU trace: GPFIFO payload word (entry: {}, index: {}, value: 0x{:08X})",
+                     loggedPushBufferPayloads, i, pushBuffer[i]);
         }
 
         bool pushbufferDirty{false};
