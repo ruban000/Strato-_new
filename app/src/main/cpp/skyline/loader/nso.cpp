@@ -45,7 +45,7 @@ namespace skyline::loader {
             }
 
             if (decompressedSize < 0 || static_cast<u32>(decompressedSize) != segment.decompressedSize)
-                throw exception("Failed to decompress NSO segment");
+                throw exception("Failed to decompress NSO segment at offset 0x{0:X}", segment.fileOffset);
         } else {
             backing->Read(outputBuffer, segment.fileOffset);
         }
