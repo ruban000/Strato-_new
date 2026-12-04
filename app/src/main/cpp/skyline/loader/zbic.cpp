@@ -2,6 +2,7 @@
 // Copyright © 2020 Skyline Team and Contributors
 
 #include <cstring>
+#include <cstdint>
 #include <limits>
 
 #include "zbic.h"
