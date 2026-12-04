@@ -111,7 +111,7 @@ extern "C" JNIEXPORT jstring Java_org_stratoemu_strato_preference_FirmwareImport
                 // application it describes. SystemVersion itself must be a
                 // Program NCA; accepting Meta NCAs produces false matches
                 // such as *.cnmt.nca and then incorrectly reports no RomFS.
-                if (nca.header.contentType != skyline::vfs::NCA::NcaContentType::Program ||
+                if (nca.header.contentType != skyline::vfs::NcaContentType::Program ||
                     nca.header.programId != systemVersionProgramId)
                     continue;
                 ++systemVersionCandidates;
