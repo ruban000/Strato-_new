@@ -10,6 +10,7 @@ import android.util.AttributeSet
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.preference.Preference
+import androidx.preference.PreferenceManager
 import androidx.preference.Preference.SummaryProvider
 import com.google.android.material.snackbar.Snackbar
 import org.stratoemu.strato.R
@@ -55,6 +56,10 @@ class FirmwareImportPreference @JvmOverloads constructor(context : Context, attr
                         firmwarePath.deleteRecursively()
                         cacheFirmwareDir.copyRecursively(firmwarePath, true)
                         persistString(firmware.version)
+                        val firmwareRecord = fetchFirmwareVersionRecord(cacheFirmwareDir.path, keysPath)
+                        PreferenceManager.getDefaultSharedPreferences(context).edit()
+                            .putString("firmware_record", firmwareRecord.takeIf { it.length == 0x200 } ?: "")
+                            .apply()
                         extractFonts(firmwarePath.path, keysPath, fontsPath)
                         CoroutineScope(Dispatchers.Main).launch {
                             notifyChanged()
@@ -109,5 +114,6 @@ class FirmwareImportPreference @JvmOverloads constructor(context : Context, attr
     }
 
     private external fun fetchFirmwareVersion(systemArchivesPath : String, keysPath : String) : String
+    private external fun fetchFirmwareVersionRecord(systemArchivesPath : String, keysPath : String) : String
     private external fun extractFonts(systemArchivesPath : String, keysPath : String, fontsPath : String)
 }
