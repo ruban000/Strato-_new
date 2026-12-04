@@ -17,6 +17,13 @@ namespace skyline::soc::gm20b::engine {
         size_t lineStride{util::AlignUp(state.lineLengthIn, 4)};
         size_t targetSizeWords{(state.lineCount * lineStride) / 4};
         buffer.resize(targetSizeWords);
+
+        static u32 loggedDmaLaunches{};
+        if (loggedDmaLaunches < 16) {
+            LOGI("GPU trace: I2M DMA launch #{} (offset: 0x{:X}, line length: {}, line count: {}, pitch: {}, stride: {}, expected words: {}, layout: {}, completion: {})",
+                 ++loggedDmaLaunches, u64{state.offsetOut}, state.lineLengthIn, state.lineCount, state.pitchOut, lineStride,
+                 targetSizeWords, static_cast<u32>(state.launchDma.layout), static_cast<u32>(state.launchDma.completion));
+        }
     }
 
     void Inline2MemoryBackend::CompleteDma(Inline2MemoryBackend::RegisterState &state) {
@@ -71,6 +78,13 @@ namespace skyline::soc::gm20b::engine {
             } else {
                 inlineCopy(dstMappings.front().data());
             }
+        }
+
+        static u32 loggedDmaCompletions{};
+        if (loggedDmaCompletions < 16) {
+            LOGI("GPU trace: I2M DMA completed #{} (offset: 0x{:X}, uploaded words: {}, expected words: {}, line length: {}, line count: {}, layout: {})",
+                 ++loggedDmaCompletions, u64{state.offsetOut}, writeOffset, buffer.size(), state.lineLengthIn, state.lineCount,
+                 static_cast<u32>(state.launchDma.layout));
         }
     }
 

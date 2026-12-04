@@ -136,5 +136,11 @@ namespace skyline::soc::gm20b {
         argumentStorage.resize(args.size());
         std::transform(args.begin(), args.end(), argumentStorage.begin(), [](GpfifoArgument arg) { return *arg; });
         macroInterpreter.Execute(offset, argumentStorage, targetEngine);
+
+        static u32 loggedInterpreterCompletions{};
+        if (loggedInterpreterCompletions < 32) {
+            LOGI("GPU trace: MME interpreter completed #{} (index: {}, code offset: 0x{:X}, arguments: {})",
+                 ++loggedInterpreterCompletions, position, offset, args.size());
+        }
     }
 }
