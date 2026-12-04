@@ -11,6 +11,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import android.util.Log
 
 class TaskViewModel : ViewModel() {
     private val _result = MutableLiveData<Any>()
@@ -41,9 +42,15 @@ class TaskViewModel : ViewModel() {
         _isRunning.value = true
 
         viewModelScope.launch(Dispatchers.IO) {
-            val res = task()
-            _result.postValue(res)
-            _isComplete.postValue(true)
+            try {
+                _result.postValue(task())
+            } catch (e : Exception) {
+                Log.e("StratoTask", "Background task failed", e)
+                _result.postValue(e)
+            } finally {
+                // Always release the progress dialog, including when import or extraction fails.
+                _isComplete.postValue(true)
+            }
         }
     }
 }
