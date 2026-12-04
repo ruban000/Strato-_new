@@ -93,17 +93,26 @@ extern "C" JNIEXPORT jstring Java_org_stratoemu_strato_preference_FirmwareImport
     static_assert(sizeof(SystemVersion) == 0x100);
     constexpr skyline::u64 systemVersionProgramId{0x0100000000000809};
 
+    size_t scanned{};
+    size_t systemVersionCandidates{};
+    std::string lastError;
     try {
         auto systemArchivesFileSystem{std::make_shared<skyline::vfs::OsFileSystem>(skyline::JniString(env, systemArchivesPathJstring))};
         auto systemArchives{systemArchivesFileSystem->OpenDirectory("")};
         auto keyStore{std::make_shared<skyline::crypto::KeyStore>(skyline::JniString(env, keysPathJstring))};
 
         for (const auto &entry : systemArchives->Read()) {
+            ++scanned;
             try {
                 auto backing{systemArchivesFileSystem->OpenFile(entry.name)};
                 auto nca{skyline::vfs::NCA(backing, keyStore)};
-                if (nca.header.programId != systemVersionProgramId || nca.romFs == nullptr)
+                if (nca.header.programId != systemVersionProgramId)
                     continue;
+                ++systemVersionCandidates;
+                if (nca.romFs == nullptr) {
+                    lastError = "SystemVersion NCA was recognized, but its RomFS could not be opened (" + entry.name + ").";
+                    continue;
+                }
 
                 auto controlRomFs{std::make_shared<skyline::vfs::RomFileSystem>(nca.romFs)};
                 auto file{controlRomFs->OpenFile("file")};
@@ -111,22 +120,35 @@ extern "C" JNIEXPORT jstring Java_org_stratoemu_strato_preference_FirmwareImport
                 file->Read<SystemVersion>(systemVersion);
                 const auto *version{reinterpret_cast<const char *>(systemVersion.displayVersion)};
                 const auto length{strnlen(version, sizeof(systemVersion.displayVersion))};
-                if (length == 0 || length == sizeof(systemVersion.displayVersion))
+                if (length == 0 || length == sizeof(systemVersion.displayVersion)) {
+                    lastError = "SystemVersion NCA was decrypted, but its displayVersion field is empty or invalid.";
                     continue;
+                }
                 return env->NewStringUTF(std::string(version, length).c_str());
             } catch (const std::exception &e) {
-                __android_log_print(ANDROID_LOG_WARN, "StratoFirmware", "Skipping unreadable firmware NCA %s: %s", entry.name.c_str(), e.what());
+                lastError = std::string(entry.name) + ": " + e.what();
+                __android_log_print(ANDROID_LOG_WARN, "StratoFirmware", "Firmware NCA rejected %s: %s", entry.name.c_str(), e.what());
             } catch (...) {
-                __android_log_print(ANDROID_LOG_WARN, "StratoFirmware", "Skipping unreadable firmware NCA %s", entry.name.c_str());
+                lastError = std::string(entry.name) + ": unknown native error";
+                __android_log_print(ANDROID_LOG_WARN, "StratoFirmware", "Firmware NCA rejected %s: unknown native error", entry.name.c_str());
             }
         }
     } catch (const std::exception &e) {
-        __android_log_print(ANDROID_LOG_ERROR, "StratoFirmware", "Could not detect firmware version: %s", e.what());
+        lastError = e.what();
+        __android_log_print(ANDROID_LOG_ERROR, "StratoFirmware", "Firmware scan failed: %s", e.what());
     } catch (...) {
-        __android_log_write(ANDROID_LOG_ERROR, "StratoFirmware", "Unknown error detecting firmware version");
+        lastError = "unknown native error while opening firmware directory or key files";
+        __android_log_write(ANDROID_LOG_ERROR, "StratoFirmware", "Firmware scan failed: unknown native error");
     }
 
-    return env->NewStringUTF("");
+    std::string diagnostic{"ERROR: Firmware scan found " + std::to_string(scanned) + " NCA files; SystemVersion matches: " + std::to_string(systemVersionCandidates) + "."};
+    if (!lastError.empty())
+        diagnostic += " Last failure: " + lastError;
+    else if (scanned == 0)
+        diagnostic += " The selected directory is empty.";
+    else if (systemVersionCandidates == 0)
+        diagnostic += " None of the NCAs had program ID 0100000000000809; this may be the wrong firmware package or a key/header-decryption problem.";
+    return env->NewStringUTF(diagnostic.c_str());
 }
 
 extern "C" JNIEXPORT jstring JNICALL Java_org_stratoemu_strato_preference_FirmwareImportPreference_fetchFirmwareVersionRecord(JNIEnv *env, jobject thiz, jstring systemArchivesPathJstring, jstring keysPathJstring) {
