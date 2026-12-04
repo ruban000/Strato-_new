@@ -65,7 +65,7 @@ namespace skyline::loader {
         // The base executable address in the guest address space
         u8 *executableGuestBase{guestBase + patch.size + hookSize};
 
-        process->memory.MapCodeMemory(span<u8>{executableGuestBase + executable.text.offset, textSize}, memory::Permission{true, false, true}); // R-X
+        process->memory.MapCodeMemory(span<u8>{executableGuestBase + executable.text.offset, textSize}, memory::Permission{!executable.executeOnlyMemory, false, true}); // R-X or --X
         LOGD("Successfully mapped section .text @ {}, Size = 0x{:X}", fmt::ptr(executableGuestBase), textSize);
 
         process->memory.MapCodeMemory(span<u8>{executableGuestBase + executable.ro.offset, roSize}, memory::Permission{true, false, false}); // R--
