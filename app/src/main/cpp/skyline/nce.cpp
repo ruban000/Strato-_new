@@ -35,7 +35,7 @@ namespace skyline::nce {
         if (traceSvc)
             LOGI("Guest SVC trace: enter #{} thread={} id=0x{:X} name={} x0=0x{:X} x1=0x{:X} x2=0x{:X} x3=0x{:X}",
                  traceIndex + 1, state.thread->id, svcId, svc ? svc.name : "unimplemented",
-                 ctx->regs[0], ctx->regs[1], ctx->regs[2], ctx->regs[3]);
+                 ctx->gpr.regs[0], ctx->gpr.regs[1], ctx->gpr.regs[2], ctx->gpr.regs[3]);
         try {
             if (svc) [[likely]] {
                 TRACE_EVENT("kernel", perfetto::StaticString{svc.name});
@@ -53,7 +53,7 @@ namespace skyline::nce {
 
             if (traceSvc)
                 LOGI("Guest SVC trace: exit #{} thread={} id=0x{:X} name={} result=0x{:X}",
-                     traceIndex + 1, state.thread->id, svcId, svc.name, ctx->regs[0]);
+                     traceIndex + 1, state.thread->id, svcId, svc.name, ctx->gpr.regs[0]);
         } catch (const signal::SignalException &e) {
             if (e.signal != SIGINT) {
                 LOGENF("{} (SVC: {})\nStack Trace:{}", e.what(), svc.name, state.loader->GetStackTrace(e.frames));
