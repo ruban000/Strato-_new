@@ -16,7 +16,9 @@ namespace skyline::crypto {
 
         using Key128 = std::array<u8, 16>;
         using Key256 = std::array<u8, 32>;
-        using IndexedKeys128 = std::array<std::optional<Key128>, 20>;
+        // Newer Switch firmware uses NCA key generations above the original Skyline range.
+        // Keep room for generations 0x00-0x1F (prod.keys suffixes 00-1F).
+        using IndexedKeys128 = std::array<std::optional<Key128>, 0x20>;
 
         std::optional<Key256> headerKey;
 
