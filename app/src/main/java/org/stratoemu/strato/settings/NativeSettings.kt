@@ -6,6 +6,7 @@
 package org.stratoemu.strato.settings
 
 import android.content.Context
+import androidx.preference.PreferenceManager
 import org.stratoemu.strato.BuildConfig
 import org.stratoemu.strato.utils.GpuDriverHelper
 import kotlinx.serialization.Serializable
@@ -55,7 +56,8 @@ data class NativeSettings(
 
     // Debug
     var logLevel : Int,
-    var validationLayer : Boolean
+    var validationLayer : Boolean,
+    var firmwareVersionData : String = ""
 ) {
     constructor(context : Context, pref : EmulationSettings) : this(
         pref.isDocked,
@@ -88,7 +90,8 @@ data class NativeSettings(
         pref.enableFastReadbackWrites,
         pref.disableSubgroupShuffle,
         pref.logLevel,
-        BuildConfig.BUILD_TYPE != "release" && pref.validationLayer
+        BuildConfig.BUILD_TYPE != "release" && pref.validationLayer,
+        PreferenceManager.getDefaultSharedPreferences(context).getString("firmware_record", "") ?: ""
     )
 
     /**
