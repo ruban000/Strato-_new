@@ -22,6 +22,8 @@ namespace skyline::loader {
                 bool textHash : 1; //!< .text hash should be checked before loading
                 bool roHash : 1; //!< .rodata hash should be checked before loading
                 bool dataHash : 1; //!< .data hash should be checked before loading
+                bool executeOnlyMemory : 1; //!< .text is execute-only (20.0.0+)
+                bool zbicCompressed : 1; //!< Compressed segments use ZBIC instead of LZ4 (22.0.0+)
             };
             u32 raw;
         };
