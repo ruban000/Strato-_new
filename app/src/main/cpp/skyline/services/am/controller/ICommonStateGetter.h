@@ -150,6 +150,9 @@ namespace skyline::service::am {
          */
         Result SetRequestExitToLibraryAppletAtExecuteNextProgramEnabled(type::KSession &session, ipc::IpcRequest &request, ipc::IpcResponse &response);
 
+        Result Unknown610(type::KSession &session, ipc::IpcRequest &request, ipc::IpcResponse &response);
+        Result Unknown611(type::KSession &session, ipc::IpcRequest &request, ipc::IpcResponse &response);
+
         SERVICE_DECL(
             SFUNC(0x0, ICommonStateGetter, GetEventHandle),
             SFUNC(0x1, ICommonStateGetter, ReceiveMessage),
@@ -164,7 +167,9 @@ namespace skyline::service::am {
             SFUNC(0x3C, ICommonStateGetter, GetDefaultDisplayResolution),
             SFUNC(0x3D, ICommonStateGetter, GetDefaultDisplayResolutionChangeEvent),
             SFUNC(0x42, ICommonStateGetter, SetCpuBoostMode),
-            SFUNC(0x384, ICommonStateGetter, SetRequestExitToLibraryAppletAtExecuteNextProgramEnabled)
+            SFUNC(0x384, ICommonStateGetter, SetRequestExitToLibraryAppletAtExecuteNextProgramEnabled),
+            SFUNC(0x262, ICommonStateGetter, Unknown610),
+            SFUNC(0x263, ICommonStateGetter, Unknown611)
         )
     };
 }

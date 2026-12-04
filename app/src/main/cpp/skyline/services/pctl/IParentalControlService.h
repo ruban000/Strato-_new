@@ -12,6 +12,14 @@ namespace skyline::service::pctl {
         constexpr Result StereoVisionRestrictionConfigurableDisabled(142, 181);
     }
 
+    struct PlayTimerRemainingTimeDisplayInfo {
+        u8 state{7}; // NotConfigured
+        std::array<u8, 7> padding{};
+        u64 unknown08{};
+        u64 remainingTime{};
+    };
+    static_assert(sizeof(PlayTimerRemainingTimeDisplayInfo) == 0x18);
+
     /**
      * @brief IParentalControlService is used to access parental control configuration
      * @url https://switchbrew.org/wiki/Parental_Control_services#IParentalControlService
@@ -50,6 +58,9 @@ namespace skyline::service::pctl {
 
         Result IsStereoVisionPermitted(type::KSession &session, ipc::IpcRequest &request, ipc::IpcResponse &response);
 
+        Result GetPlayTimerRemainingTimeDisplayInfo(type::KSession &session, ipc::IpcRequest &request, ipc::IpcResponse &response);
+        Result Unknown1460(type::KSession &session, ipc::IpcRequest &request, ipc::IpcResponse &response);
+
       SERVICE_DECL(
             SFUNC(0x1, IParentalControlService, Initialize),
             SFUNC(0x3E9, IParentalControlService, CheckFreeCommunicationPermission),
@@ -60,7 +71,9 @@ namespace skyline::service::pctl {
             SFUNC(0x426, IParentalControlService, GetStereoVisionRestriction),
             SFUNC(0x427, IParentalControlService, SetStereoVisionRestriction),
             SFUNC(0x428, IParentalControlService, ResetConfirmedStereoVisionPermission),
-            SFUNC(0x429, IParentalControlService, IsStereoVisionPermitted)
+            SFUNC(0x429, IParentalControlService, IsStereoVisionPermitted),
+            SFUNC(0x5B3, IParentalControlService, GetPlayTimerRemainingTimeDisplayInfo),
+            SFUNC(0x5B4, IParentalControlService, Unknown1460)
         )
     };
 }

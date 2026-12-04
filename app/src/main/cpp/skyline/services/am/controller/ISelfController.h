@@ -153,6 +153,8 @@ namespace skyline::service::am {
          */
         Result SetRecordVolumeMuted(type::KSession &session, ipc::IpcRequest &request, ipc::IpcResponse &response);
 
+        Result Unknown240(type::KSession &session, ipc::IpcRequest &request, ipc::IpcResponse &response);
+
         SERVICE_DECL(
             SFUNC(0x0, ISelfController, Exit),
             SFUNC(0x1, ISelfController, LockExit),
@@ -176,7 +178,8 @@ namespace skyline::service::am {
             SFUNC(0x5A, ISelfController, GetAccumulatedSuspendedTickValue),
             SFUNC(0x5B, ISelfController, GetAccumulatedSuspendedTickChangedEvent),
             SFUNC(0x64, ISelfController, SetAlbumImageTakenNotificationEnabled),
-            SFUNC(0x82, ISelfController, SetRecordVolumeMuted)
+            SFUNC(0x82, ISelfController, SetRecordVolumeMuted),
+            SFUNC(0xF0, ISelfController, Unknown240)
         )
     };
 }

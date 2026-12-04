@@ -966,6 +966,8 @@ namespace skyline::kernel::svc {
             TotalMemoryUsageWithoutSystemResource = 22,
             // 18.0.0+
             AliasRegionExtraSize = 28,
+            Unknown37 = 37,
+            Unknown38 = 38,
         };
 
         InfoState info{static_cast<u32>(ctx.w1)};
@@ -1064,6 +1066,11 @@ namespace skyline::kernel::svc {
             case InfoState::AliasRegionExtraSize:
                 // This memory manager reserves the complete alias region up front,
                 // so there is no additional alias-region reservation to report.
+                out = 0;
+                break;
+
+            case InfoState::Unknown37:
+            case InfoState::Unknown38:
                 out = 0;
                 break;
 

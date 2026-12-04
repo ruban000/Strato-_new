@@ -42,4 +42,10 @@ namespace skyline::service::settings {
         response.Push<u32>(0); // Basic White
         return {};
     }
+
+    Result ISystemSettingsServer::GetHttpAuthConfigs(type::KSession &session, ipc::IpcRequest &request, ipc::IpcResponse &response) {
+        // The emulator has no HTTP authentication profiles configured.
+        response.Push<s32>(0);
+        return {};
+    }
 }

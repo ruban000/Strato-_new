@@ -47,6 +47,9 @@ namespace skyline::kernel::type {
         if (!ctx.tpidrroEl0)
             ctx.tpidrroEl0 = parent->AllocateTlsSlot();
 
+        // Firmware 22.0+ reads the current thread handle from the HOS TLS region.
+        *reinterpret_cast<u32 *>(ctx.tpidrroEl0 + 0x110) = handle;
+
         ctx.state = &state;
         state.ctx = &ctx;
         state.thread = shared_from_this();

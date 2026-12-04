@@ -44,9 +44,12 @@ namespace skyline::service::settings {
          */
         Result GetColorSetId(type::KSession &session, ipc::IpcRequest &request, ipc::IpcResponse &response);
 
+        Result GetHttpAuthConfigs(type::KSession &session, ipc::IpcRequest &request, ipc::IpcResponse &response);
+
         SERVICE_DECL(
             SFUNC(0x3, ISystemSettingsServer, GetFirmwareVersion),
-            SFUNC(0x17, ISystemSettingsServer, GetColorSetId)
+            SFUNC(0x17, ISystemSettingsServer, GetColorSetId),
+            SFUNC(0x13B, ISystemSettingsServer, GetHttpAuthConfigs)
         )
     };
 }

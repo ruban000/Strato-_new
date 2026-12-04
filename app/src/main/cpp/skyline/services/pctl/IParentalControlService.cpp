@@ -72,6 +72,17 @@ namespace skyline::service::pctl {
         return resultCode;
     }
 
+    Result IParentalControlService::GetPlayTimerRemainingTimeDisplayInfo(type::KSession &session, ipc::IpcRequest &request, ipc::IpcResponse &response) {
+        response.Push(PlayTimerRemainingTimeDisplayInfo{});
+        return {};
+    }
+
+    Result IParentalControlService::Unknown1460(type::KSession &session, ipc::IpcRequest &request, ipc::IpcResponse &response) {
+        [[maybe_unused]] auto input{request.Pop<u8>()};
+        response.Push(PlayTimerRemainingTimeDisplayInfo{});
+        return {};
+    }
+
     Result IParentalControlService::IsStereoVisionPermittedImpl() {
         if (stereoVisionRestrictionConfigurable && stereoVisionRestriction)
             return result::StereoVisionDenied;
