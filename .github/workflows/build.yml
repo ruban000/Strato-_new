@@ -78,7 +78,31 @@ jobs:
           key: android-ndk-${{ env.NDK_VERSION }}
           max-size: 3G
 
+      - name: Prepare release signing key
+        if: github.event_name != 'pull_request' && secrets.KEYSTORE_BASE64 != '' && secrets.KEYSTORE_PASSWORD != ''
+        id: signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/strato-release.keystore"
+          chmod 600 "$RUNNER_TEMP/strato-release.keystore"
+          alias="$(keytool -list -keystore "$RUNNER_TEMP/strato-release.keystore" -storepass "$KEYSTORE_PASSWORD" 2>/dev/null | sed -n 's/^\([^,]*\),.*/\1/p' | head -n 1)"
+          if [ -z "$alias" ]; then
+            echo "Could not read a key alias from the supplied keystore." >&2
+            exit 1
+          fi
+          echo "store_file=$RUNNER_TEMP/strato-release.keystore" >> "$GITHUB_OUTPUT"
+          echo "key_alias=$alias" >> "$GITHUB_OUTPUT"
+
       - name: Build Mainline Release APK
+        env:
+          STRATO_KEYSTORE_FILE: ${{ steps.signing.outputs.store_file }}
+          STRATO_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          STRATO_KEY_ALIAS: ${{ steps.signing.outputs.key_alias }}
+          STRATO_KEY_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
         run: |
           chmod +x ./gradlew
           ./gradlew --no-daemon --stacktrace --build-cache --parallel assembleMainlineRelease
