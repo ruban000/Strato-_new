@@ -106,18 +106,20 @@ extern "C" JNIEXPORT jstring Java_org_stratoemu_strato_preference_FirmwareImport
             ++scanned;
             try {
                 auto backing{systemArchivesFileSystem->OpenFile(entry.name)};
-                auto nca{skyline::vfs::NCA(backing, keyStore)};
-                if (nca.header.programId != systemVersionProgramId)
+                // Read only the NCA header first. Constructing a full NCA here
+                // would decrypt every unrelated section and can fail on a newer
+                // key generation before the SystemVersion archive is reached.
+                auto ncaHeader{skyline::vfs::NCA(backing, keyStore, false, false)};
+                if (ncaHeader.header.programId != systemVersionProgramId)
                     continue;
 
-                // The SystemVersion title's CNMT/meta NCA can share the
-                // title ID but only contains PFS0 metadata, not the RomFS
-                // holding the SystemVersion "file". Ignore Meta NCAs and
-                // inspect the matching content archives instead.
-                if (nca.header.contentType == skyline::vfs::NcaContentType::Meta)
+                // The CNMT/meta NCA shares this title ID but contains PFS0
+                // metadata rather than the RomFS SystemVersion "file".
+                if (ncaHeader.header.contentType == skyline::vfs::NcaContentType::Meta)
                     continue;
 
                 ++systemVersionCandidates;
+                auto nca{skyline::vfs::NCA(backing, keyStore)};
                 if (nca.romFs == nullptr) {
                     systemVersionError = "SystemVersion NCA " + entry.name + " has no supported RomFS section. NCA content type=" + std::to_string(static_cast<unsigned>(nca.header.contentType)) + "; sections=[";
                     for (size_t i{}; i < nca.header.sectionHeaders.size(); ++i) {
