@@ -79,7 +79,7 @@ jobs:
           max-size: 3G
 
       - name: Prepare release signing key
-        if: github.event_name != 'pull_request' && secrets.KEYSTORE_BASE64 != '' && secrets.KEYSTORE_PASSWORD != ''
+        if: github.event_name != 'pull_request'
         id: signing
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -87,6 +87,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ]; then
+            echo "Release keystore secrets are not configured; using debug signing for this build."
+            exit 0
+          fi
           echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/strato-release.keystore"
           chmod 600 "$RUNNER_TEMP/strato-release.keystore"
           alias="$(keytool -list -keystore "$RUNNER_TEMP/strato-release.keystore" -storepass "$KEYSTORE_PASSWORD" 2>/dev/null | sed -n 's/^\([^,]*\),.*/\1/p' | head -n 1)"
