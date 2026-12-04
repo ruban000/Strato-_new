@@ -38,10 +38,21 @@ namespace skyline::vfs {
             auto &sectionHeader{header.sectionHeaders.at(i)};
             auto &sectionEntry{header.fsEntries.at(i)};
 
-            if (sectionHeader.fsType == NcaSectionFsType::PFS0 && sectionHeader.hashType == NcaSectionHashType::HierarchicalSha256)
-                ReadPfs0(sectionHeader, sectionEntry);
-            else if (sectionHeader.fsType == NcaSectionFsType::RomFs && sectionHeader.hashType == NcaSectionHashType::HierarchicalIntegrity)
-                ReadRomFs(sectionHeader, sectionEntry);
+            try {
+                if (sectionHeader.fsType == NcaSectionFsType::PFS0 && sectionHeader.hashType == NcaSectionHashType::HierarchicalSha256)
+                    ReadPfs0(sectionHeader, sectionEntry);
+                else if (sectionHeader.fsType == NcaSectionFsType::RomFs && sectionHeader.hashType == NcaSectionHashType::HierarchicalIntegrity)
+                    ReadRomFs(sectionHeader, sectionEntry);
+            } catch (const loader_exception &e) {
+                throw loader_exception(e.error,
+                    "NCA programId=" + std::to_string(header.programId) +
+                    ", contentType=" + std::to_string(static_cast<unsigned>(header.contentType)) +
+                    ", section=" + std::to_string(i) +
+                    ", fsType=" + std::to_string(static_cast<unsigned>(sectionHeader.fsType)) +
+                    ", encryption=" + std::to_string(static_cast<unsigned>(sectionHeader.encryptionType)) +
+                    ", generation=" + std::to_string(sectionHeader.generation) +
+                    ", keyGeneration=" + std::to_string(GetKeyGeneration()));
+            }
         }
     }
 
