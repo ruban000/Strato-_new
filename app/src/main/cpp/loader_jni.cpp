@@ -112,6 +112,49 @@ extern "C" JNIEXPORT jstring Java_org_stratoemu_strato_preference_FirmwareImport
     return env->NewStringUTF("");
 }
 
+extern "C" JNIEXPORT jstring JNICALL Java_org_stratoemu_strato_preference_FirmwareImportPreference_fetchFirmwareVersionRecord(JNIEnv *env, jobject thiz, jstring systemArchivesPathJstring, jstring keysPathJstring) {
+    struct SystemVersion {
+        skyline::u8 major;
+        skyline::u8 minor;
+        skyline::u8 micro;
+        skyline::u8 _pad0_;
+        skyline::u8 revisionMajor;
+        skyline::u8 revisionMinor;
+        skyline::u8 _pad1_[2];
+        skyline::u8 platformString[0x20];
+        skyline::u8 versionHash[0x40];
+        skyline::u8 displayVersion[0x18];
+        skyline::u8 displayTitle[0x80];
+    };
+    static_assert(sizeof(SystemVersion) == 0x100);
+
+    constexpr skyline::u64 systemVersionProgramId{0x0100000000000809};
+    auto systemArchivesFileSystem{std::make_shared<skyline::vfs::OsFileSystem>(skyline::JniString(env, systemArchivesPathJstring))};
+    auto systemArchives{systemArchivesFileSystem->OpenDirectory("")};
+    auto keyStore{std::make_shared<skyline::crypto::KeyStore>(skyline::JniString(env, keysPathJstring))};
+
+    constexpr char hexDigits[]{"0123456789abcdef"};
+    for (const auto &entry : systemArchives->Read()) {
+        auto backing{systemArchivesFileSystem->OpenFile(entry.name)};
+        auto nca{skyline::vfs::NCA(backing, keyStore)};
+        if (nca.header.programId == systemVersionProgramId && nca.romFs != nullptr) {
+            auto controlRomFs{std::make_shared<skyline::vfs::RomFileSystem>(nca.romFs)};
+            auto file{controlRomFs->OpenFile("file")};
+            SystemVersion systemVersion{};
+            file->Read<SystemVersion>(systemVersion);
+            const auto *bytes{reinterpret_cast<const skyline::u8 *>(&systemVersion)};
+            std::string encoded;
+            encoded.reserve(sizeof(SystemVersion) * 2);
+            for (size_t i{}; i < sizeof(SystemVersion); ++i) {
+                encoded.push_back(hexDigits[bytes[i] >> 4]);
+                encoded.push_back(hexDigits[bytes[i] & 0xF]);
+            }
+            return env->NewStringUTF(encoded.c_str());
+        }
+    }
+    return env->NewStringUTF("");
+}
+
 std::vector<skyline::u8> decodeBfttfFont(const std::shared_ptr<skyline::vfs::Backing> bfttfFile){
     constexpr skyline::u32 fontKey{0x06186249};
     constexpr skyline::u32 BFTTFMagic{0x18029a7f};
