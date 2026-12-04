@@ -60,6 +60,7 @@ namespace skyline::loader {
             throw exception("Invalid NSO magic! 0x{0:X}", header.magic);
 
         Executable executable{};
+        executable.executeOnlyMemory = header.flags.executeOnlyMemory;
 
         executable.text.contents = GetSegment(backing, header.text, header.flags.textCompressed ? header.textCompressedSize : 0, header.flags.zbicCompressed);
         executable.text.contents.resize(util::AlignUp(executable.text.contents.size(), constant::PageSize));
