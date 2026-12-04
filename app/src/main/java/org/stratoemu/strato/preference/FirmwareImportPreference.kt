@@ -25,11 +25,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.io.File
-import java.io.FilenameFilter
 import java.io.IOException
 
 class FirmwareImportPreference @JvmOverloads constructor(context : Context, attrs : AttributeSet? = null, defStyleAttr : Int = androidx.preference.R.attr.preferenceStyle) : Preference(context, attrs, defStyleAttr) {
-    private class Firmware(val valid : Boolean, val version : String)
+    private class Firmware(val valid : Boolean, val version : String, val ncaDirectory : File?)
 
     private val firmwarePath = File(context.getPublicFilesDir().canonicalPath + "/switch/nand/system/Contents/registered/")
     private val keysPath = "${context.filesDir.canonicalPath}/keys/"
@@ -43,20 +42,38 @@ class FirmwareImportPreference @JvmOverloads constructor(context : Context, attr
                 var messageToShow = R.string.error
 
                 try {
-                    // Keep the content URI stream on the worker thread and always close it.
+                    // Start clean: a previous interrupted import must not contaminate this archive.
+                    cacheFirmwareDir.deleteRecursively()
+                    if (!cacheFirmwareDir.mkdirs()) {
+                        throw IOException("Unable to create firmware extraction directory")
+                    }
+
                     val inputZip = context.contentResolver.openInputStream(uri)
                         ?: throw IOException("Unable to open selected firmware archive")
                     inputZip.use { ZipUtils.unzip(it, cacheFirmwareDir) }
 
                     val firmware = isFirmwareValid(cacheFirmwareDir)
-                    if (!firmware.valid) {
+                    if (!firmware.valid || firmware.ncaDirectory == null) {
+                        Log.w("FirmwareImport", "Rejected firmware archive: no valid NCA directory or firmware version")
                         messageToShow = R.string.import_firmware_invalid_contents
                     } else {
-                        // Copy only after validation, preserving the currently installed firmware
-                        // until the new archive has passed validation.
+                        // Stage a flat registered directory containing only the actual NCAs.
+                        // Firmware ZIPs commonly wrap these files in a registered/ subdirectory.
                         val newFirmwareDir = File("${context.cacheDir.path}/registered-install/")
                         newFirmwareDir.deleteRecursively()
-                        cacheFirmwareDir.copyRecursively(newFirmwareDir, true)
+                        if (!newFirmwareDir.mkdirs()) {
+                            throw IOException("Unable to create firmware staging directory")
+                        }
+                        val ncaFiles = firmware.ncaDirectory.listFiles()
+                            ?.filter { it.isFile && it.extension.equals("nca", ignoreCase = true) }
+                            ?: emptyList()
+                        if (ncaFiles.isEmpty()) {
+                            throw IOException("Validated firmware directory contains no NCA files")
+                        }
+                        ncaFiles.forEach { source ->
+                            source.copyTo(File(newFirmwareDir, source.name), overwrite = true)
+                        }
+
                         if (!firmwarePath.exists() && !firmwarePath.mkdirs()) {
                             throw IOException("Unable to create firmware installation directory")
                         }
@@ -64,10 +81,8 @@ class FirmwareImportPreference @JvmOverloads constructor(context : Context, attr
                         newFirmwareDir.deleteRecursively()
 
                         persistString(firmware.version)
-                        // The version record is optional for installation; never let an optional
-                        // metadata extraction failure roll back a valid firmware import.
                         try {
-                            val firmwareRecord = fetchFirmwareVersionRecord(cacheFirmwareDir.path, keysPath)
+                            val firmwareRecord = fetchFirmwareVersionRecord(firmware.ncaDirectory.path, keysPath)
                             PreferenceManager.getDefaultSharedPreferences(context).edit()
                                 .putString("firmware_record", firmwareRecord.takeIf { it.length == 0x200 } ?: "")
                                 .apply()
@@ -79,9 +94,7 @@ class FirmwareImportPreference @JvmOverloads constructor(context : Context, attr
                         } catch (e : Exception) {
                             Log.w("FirmwareImport", "Could not extract firmware fonts", e)
                         }
-                        CoroutineScope(Dispatchers.Main).launch {
-                            notifyChanged()
-                        }
+                        CoroutineScope(Dispatchers.Main).launch { notifyChanged() }
                         messageToShow = R.string.import_firmware_success
                     }
                 } catch (e : Exception) {
@@ -89,10 +102,9 @@ class FirmwareImportPreference @JvmOverloads constructor(context : Context, attr
                     messageToShow = R.string.error
                 } finally {
                     cacheFirmwareDir.deleteRecursively()
+                    File("${context.cacheDir.path}/registered-install/").deleteRecursively()
                 }
 
-                // TaskViewModel executes this task on Dispatchers.IO. UI notifications must run
-                // on the main thread or Android may terminate the activity.
                 Handler(Looper.getMainLooper()).post {
                     Snackbar.make((context as SettingsActivity).binding.root, messageToShow, Snackbar.LENGTH_LONG).show()
                 }
@@ -120,20 +132,30 @@ class FirmwareImportPreference @JvmOverloads constructor(context : Context, attr
     override fun onClick() = documentPicker.launch(arrayOf("application/zip"))
 
     /**
-     * Checks if the given directory stores a valid firmware. For that, all files must be NCAs and
-     * one of them must store the firmware version.
-     * @return A pair that tells if the firmware is valid, and if so, which firmware version it is
+     * Find a directory containing firmware NCAs. This accepts both archives with NCAs at the
+     * extraction root and archives wrapped in one or more folders (for example registered/).
      */
+    private fun findNcaDirectory(directory : File) : File? {
+        val children = directory.listFiles() ?: return null
+        val files = children.filter { it.isFile }
+        val ncaFiles = files.filter { it.extension.equals("nca", ignoreCase = true) }
+
+        // Do not accept a candidate that mixes NCAs with unrelated files.
+        val candidate = if (ncaFiles.isNotEmpty() && ncaFiles.size == files.size) directory else null
+        val nested = children.filter { it.isDirectory }
+            .mapNotNull { findNcaDirectory(it) }
+            .maxByOrNull { it.listFiles()?.count { file -> file.isFile && file.extension.equals("nca", ignoreCase = true) } ?: 0 }
+
+        val candidateCount = candidate?.listFiles()?.count { it.isFile && it.extension.equals("nca", ignoreCase = true) } ?: 0
+        val nestedCount = nested?.listFiles()?.count { it.isFile && it.extension.equals("nca", ignoreCase = true) } ?: 0
+        return if (candidateCount >= nestedCount) candidate else nested
+    }
+
     private fun isFirmwareValid(cacheFirmwareDir : File) : Firmware {
-        val filterNCA = FilenameFilter { _, dirName -> dirName.endsWith(".nca") }
-
-        val unfilteredNumOfFiles = cacheFirmwareDir.list()?.size ?: -1
-        val filteredNumOfFiles = cacheFirmwareDir.list(filterNCA)?.size ?: -2
-
-        return if (unfilteredNumOfFiles == filteredNumOfFiles) {
-            val version = fetchFirmwareVersion(cacheFirmwareDir.path, keysPath)
-            Firmware(version.isNotEmpty(), version)
-        } else Firmware(false, "")
+        val ncaDirectory = findNcaDirectory(cacheFirmwareDir)
+            ?: return Firmware(false, "", null)
+        val version = fetchFirmwareVersion(ncaDirectory.path, keysPath)
+        return Firmware(version.isNotEmpty(), version, ncaDirectory)
     }
 
     private external fun fetchFirmwareVersion(systemArchivesPath : String, keysPath : String) : String
