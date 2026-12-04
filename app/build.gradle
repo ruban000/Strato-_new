@@ -13,6 +13,23 @@ idea.module {
 }
 
 android {
+    // The release keystore is supplied by GitHub Actions. The key password uses
+    // the same secret as the keystore password; the alias is detected by keytool.
+    signingConfigs {
+        release {
+            def signingStore = System.getenv('STRATO_KEYSTORE_FILE')
+            def signingStorePassword = System.getenv('STRATO_KEYSTORE_PASSWORD')
+            def signingAlias = System.getenv('STRATO_KEY_ALIAS')
+            def signingKeyPassword = System.getenv('STRATO_KEY_PASSWORD')
+            if (signingStore && signingStorePassword && signingAlias && signingKeyPassword) {
+                storeFile file(signingStore)
+                storePassword signingStorePassword
+                keyAlias signingAlias
+                keyPassword signingKeyPassword
+            }
+        }
+    }
+
     namespace 'org.stratoemu.strato'
     compileSdk 34
 
@@ -72,7 +89,7 @@ android {
             minifyEnabled true
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
-            signingConfig signingConfigs.debug
+            signingConfig (System.getenv('STRATO_KEYSTORE_FILE') ? signingConfigs.release : signingConfigs.debug)
             manifestPlaceholders["emulationProcess"] = ":emulationProcess"
         }
 
