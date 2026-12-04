@@ -104,6 +104,7 @@ extern "C" JNIEXPORT jstring Java_org_stratoemu_strato_preference_FirmwareImport
 
         for (const auto &entry : systemArchives->Read()) {
             ++scanned;
+            bool isSystemVersionCandidate{};
             try {
                 auto backing{systemArchivesFileSystem->OpenFile(entry.name)};
                 // Read only the NCA header first. Constructing a full NCA here
@@ -119,6 +120,7 @@ extern "C" JNIEXPORT jstring Java_org_stratoemu_strato_preference_FirmwareImport
                     continue;
 
                 ++systemVersionCandidates;
+                isSystemVersionCandidate = true;
                 auto nca{skyline::vfs::NCA(backing, keyStore)};
                 if (nca.romFs == nullptr) {
                     systemVersionError = "SystemVersion NCA " + entry.name + " has no supported RomFS section. NCA content type=" + std::to_string(static_cast<unsigned>(nca.header.contentType)) + "; sections=[";
@@ -151,10 +153,18 @@ extern "C" JNIEXPORT jstring Java_org_stratoemu_strato_preference_FirmwareImport
                 }
                 return env->NewStringUTF(std::string(version, length).c_str());
             } catch (const std::exception &e) {
-                lastError = std::string(entry.name) + ": " + e.what();
+                auto message{std::string(entry.name) + ": " + e.what()};
+                if (isSystemVersionCandidate)
+                    systemVersionError = "SystemVersion candidate could not be decrypted/read: " + message;
+                else
+                    lastError = message;
                 __android_log_print(ANDROID_LOG_WARN, "StratoFirmware", "Firmware NCA rejected %s: %s", entry.name.c_str(), e.what());
             } catch (...) {
-                lastError = std::string(entry.name) + ": unknown native error";
+                auto message{std::string(entry.name) + ": unknown native error"};
+                if (isSystemVersionCandidate)
+                    systemVersionError = "SystemVersion candidate could not be decrypted/read: " + message;
+                else
+                    lastError = message;
                 __android_log_print(ANDROID_LOG_WARN, "StratoFirmware", "Firmware NCA rejected %s: unknown native error", entry.name.c_str());
             }
         }
