@@ -16,8 +16,6 @@ namespace skyline::crypto {
 
         using Key128 = std::array<u8, 16>;
         using Key256 = std::array<u8, 32>;
-        // Newer Switch firmware uses NCA key generations above the original Skyline range.
-        // Keep room for generations 0x00-0x1F (prod.keys suffixes 00-1F).
         using IndexedKeys128 = std::array<std::optional<Key128>, 0x20>;
 
         std::optional<Key256> headerKey;
@@ -26,11 +24,38 @@ namespace skyline::crypto {
         IndexedKeys128 areaKeyApplication;
         IndexedKeys128 areaKeyOcean;
         IndexedKeys128 areaKeySystem;
+
       private:
         std::map<Key128, Key128> titleKeys;
 
+        // Master keys and the console-provided sources needed to derive newer generations.
+        IndexedKeys128 masterKeys;
+        IndexedKeys128 tsecRootKeys;
+        IndexedKeys128 masterKekSources;
+        IndexedKeys128 marikoMasterKekSources;
+
+        std::optional<Key128> masterKeySource;
+        std::optional<Key128> aesKekGenerationSource;
+        std::optional<Key128> aesKeyGenerationSource;
+        std::optional<Key128> titleKekSource;
+        std::optional<Key128> areaKeyApplicationSource;
+        std::optional<Key128> areaKeyOceanSource;
+        std::optional<Key128> areaKeySystemSource;
+        std::optional<Key128> marikoKek;
+
         std::unordered_map<std::string_view, std::optional<Key256> &> key256Names{
             {"header_key", headerKey},
+        };
+
+        std::unordered_map<std::string_view, std::optional<Key128> &> key128Names{
+            {"master_key_source", masterKeySource},
+            {"aes_kek_generation_source", aesKekGenerationSource},
+            {"aes_key_generation_source", aesKeyGenerationSource},
+            {"titlekek_source", titleKekSource},
+            {"key_area_key_application_source", areaKeyApplicationSource},
+            {"key_area_key_ocean_source", areaKeyOceanSource},
+            {"key_area_key_system_source", areaKeySystemSource},
+            {"mariko_kek", marikoKek},
         };
 
         std::unordered_map<std::string_view, IndexedKeys128 &> indexedKey128Names{
@@ -38,6 +63,10 @@ namespace skyline::crypto {
             {"key_area_key_application_", areaKeyApplication},
             {"key_area_key_ocean_", areaKeyOcean},
             {"key_area_key_system_", areaKeySystem},
+            {"master_key_", masterKeys},
+            {"tsec_root_key_", tsecRootKeys},
+            {"master_kek_source_", masterKekSources},
+            {"mariko_master_kek_source_", marikoMasterKekSources},
         };
 
         using ReadPairsCallback = void (skyline::crypto::KeyStore::*)(std::string_view, std::string_view);
@@ -47,6 +76,8 @@ namespace skyline::crypto {
         void PopulateTitleKeys(std::string_view keyName, std::string_view value);
 
         void PopulateKeys(std::string_view keyName, std::string_view value);
+
+        void DeriveMissingKeys();
 
       public:
         std::optional<Key128> GetTitleKey(const Key128 &title) {
