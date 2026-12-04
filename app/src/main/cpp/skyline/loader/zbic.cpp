@@ -2,7 +2,6 @@
 // Copyright © 2020 Skyline Team and Contributors
 
 #include <cstring>
-#include <cstdint>
 #include <limits>
 
 #include "zbic.h"
@@ -26,13 +25,7 @@
 namespace skyline::loader {
 
 bool IsZBIC(const void *src, std::size_t srcSize) {
-    if (src == nullptr || srcSize < sizeof(std::uint32_t)) {
-        return false;
-    }
-
-    std::uint32_t magic{};
-    std::memcpy(&magic, src, sizeof(magic));
-    return magic == 0x4349425A; // "ZBIC", little-endian
+    return src != nullptr && srcSize >= 4 && std::memcmp(src, "ZBIC", 4) == 0;
 }
 
 int DecompressZBIC(void *dst, std::size_t dstSize, const void *src, std::size_t srcSize) {
