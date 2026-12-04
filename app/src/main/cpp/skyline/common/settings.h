@@ -67,6 +67,7 @@ namespace skyline {
         Setting<language::SystemLanguage> systemLanguage; //!< The system language
         Setting<region::RegionCode> systemRegion; //!< The system region
         Setting<bool> isInternetEnabled; //!< If emulator uses internet
+        Setting<std::string> firmwareVersionData; //!< Raw 0x100-byte SystemVersion record imported from firmware
 
         // Display
         Setting<bool> forceTripleBuffering; //!< If the presentation engine should always triple buffer even if the swapchain supports double buffering
