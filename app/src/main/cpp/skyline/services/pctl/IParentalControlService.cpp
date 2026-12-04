@@ -73,13 +73,13 @@ namespace skyline::service::pctl {
     }
 
     Result IParentalControlService::GetPlayTimerRemainingTimeDisplayInfo(type::KSession &session, ipc::IpcRequest &request, ipc::IpcResponse &response) {
-        response.Push(PlayTimerRemainingTimeDisplayInfo{});
+        request.outputBuf.at(0).as<PlayTimerRemainingTimeDisplayInfo>() = PlayTimerRemainingTimeDisplayInfo{};
         return {};
     }
 
     Result IParentalControlService::Unknown1460(type::KSession &session, ipc::IpcRequest &request, ipc::IpcResponse &response) {
         [[maybe_unused]] auto input{request.Pop<u8>()};
-        response.Push(PlayTimerRemainingTimeDisplayInfo{});
+        request.outputBuf.at(0).as<PlayTimerRemainingTimeDisplayInfo>() = PlayTimerRemainingTimeDisplayInfo{};
         return {};
     }
 
