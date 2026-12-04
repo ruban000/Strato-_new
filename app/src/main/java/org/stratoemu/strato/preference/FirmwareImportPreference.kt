@@ -28,7 +28,7 @@ import java.io.File
 import java.io.IOException
 
 class FirmwareImportPreference @JvmOverloads constructor(context : Context, attrs : AttributeSet? = null, defStyleAttr : Int = androidx.preference.R.attr.preferenceStyle) : Preference(context, attrs, defStyleAttr) {
-    private class Firmware(val valid : Boolean, val version : String, val ncaDirectory : File?)
+    private class Firmware(val valid : Boolean, val version : String, val ncaDirectory : File?, val reason : String = "")
 
     private val firmwarePath = File(context.getPublicFilesDir().canonicalPath + "/switch/nand/system/Contents/registered/")
     private val keysPath = "${context.filesDir.canonicalPath}/keys/"
@@ -40,6 +40,7 @@ class FirmwareImportPreference @JvmOverloads constructor(context : Context, attr
 
             val task : () -> Unit = {
                 var messageToShow = R.string.error
+                var diagnosticMessage : String? = null
 
                 try {
                     // Start clean: a previous interrupted import must not contaminate this archive.
@@ -54,7 +55,8 @@ class FirmwareImportPreference @JvmOverloads constructor(context : Context, attr
 
                     val firmware = isFirmwareValid(cacheFirmwareDir)
                     if (!firmware.valid || firmware.ncaDirectory == null) {
-                        Log.w("FirmwareImport", "Rejected firmware archive: no valid NCA directory or firmware version")
+                        Log.w("FirmwareImport", "Rejected firmware archive: ${firmware.reason}")
+                        diagnosticMessage = firmware.reason.ifBlank { "No readable firmware SystemVersion NCA was found." }
                         messageToShow = R.string.import_firmware_invalid_contents
                     } else {
                         // Stage a flat registered directory containing only the actual NCAs.
@@ -106,7 +108,8 @@ class FirmwareImportPreference @JvmOverloads constructor(context : Context, attr
                 }
 
                 Handler(Looper.getMainLooper()).post {
-                    Snackbar.make((context as SettingsActivity).binding.root, messageToShow, Snackbar.LENGTH_LONG).show()
+                    val displayMessage = diagnosticMessage ?: context.getString(messageToShow)
+                    Snackbar.make((context as SettingsActivity).binding.root, displayMessage, Snackbar.LENGTH_LONG).show()
                 }
             }
 
@@ -153,9 +156,13 @@ class FirmwareImportPreference @JvmOverloads constructor(context : Context, attr
 
     private fun isFirmwareValid(cacheFirmwareDir : File) : Firmware {
         val ncaDirectory = findNcaDirectory(cacheFirmwareDir)
-            ?: return Firmware(false, "", null)
+            ?: return Firmware(false, "", null, "No directory containing firmware .nca files was found in the selected ZIP. Check that this is the extracted firmware ZIP, not a nested archive.")
         val version = fetchFirmwareVersion(ncaDirectory.path, keysPath)
-        return Firmware(version.isNotEmpty(), version, ncaDirectory)
+        if (version.startsWith("ERROR:"))
+            return Firmware(false, "", ncaDirectory, version.removePrefix("ERROR:").trim())
+        if (version.isBlank())
+            return Firmware(false, "", ncaDirectory, "Firmware NCAs were found, but no readable SystemVersion NCA was detected. The archive may be incomplete, encrypted with unavailable keys, or use an unsupported layout.")
+        return Firmware(true, version, ncaDirectory)
     }
 
     private external fun fetchFirmwareVersion(systemArchivesPath : String, keysPath : String) : String
