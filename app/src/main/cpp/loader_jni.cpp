@@ -89,24 +89,40 @@ extern "C" JNIEXPORT jstring Java_org_stratoemu_strato_preference_FirmwareImport
         skyline::u8 displayVersion[0x18];
         skyline::u8 displayTitle[0x80];
     };
-
+    static_assert(sizeof(SystemVersion) == 0x100);
     constexpr skyline::u64 systemVersionProgramId{0x0100000000000809};
 
-    auto systemArchivesFileSystem{std::make_shared<skyline::vfs::OsFileSystem>(skyline::JniString(env, systemArchivesPathJstring))};
-    auto systemArchives{systemArchivesFileSystem->OpenDirectory("")};
-    auto keyStore{std::make_shared<skyline::crypto::KeyStore>(skyline::JniString(env, keysPathJstring))};
+    try {
+        auto systemArchivesFileSystem{std::make_shared<skyline::vfs::OsFileSystem>(skyline::JniString(env, systemArchivesPathJstring))};
+        auto systemArchives{systemArchivesFileSystem->OpenDirectory("")};
+        auto keyStore{std::make_shared<skyline::crypto::KeyStore>(skyline::JniString(env, keysPathJstring))};
 
-    for (const auto &entry : systemArchives->Read()) {
-        std::shared_ptr<skyline::vfs::Backing> backing{systemArchivesFileSystem->OpenFile(entry.name)};
-        auto nca{skyline::vfs::NCA(backing, keyStore)};
+        for (const auto &entry : systemArchives->Read()) {
+            try {
+                auto backing{systemArchivesFileSystem->OpenFile(entry.name)};
+                auto nca{skyline::vfs::NCA(backing, keyStore)};
+                if (nca.header.programId != systemVersionProgramId || nca.romFs == nullptr)
+                    continue;
 
-        if (nca.header.programId == systemVersionProgramId && nca.romFs != nullptr) {
-            auto controlRomFs{std::make_shared<skyline::vfs::RomFileSystem>(nca.romFs)};
-            auto file{controlRomFs->OpenFile("file")};
-            SystemVersion systemVersion;
-            file->Read<SystemVersion>(systemVersion);
-            return env->NewStringUTF(reinterpret_cast<char *>(systemVersion.displayVersion));
+                auto controlRomFs{std::make_shared<skyline::vfs::RomFileSystem>(nca.romFs)};
+                auto file{controlRomFs->OpenFile("file")};
+                SystemVersion systemVersion{};
+                file->Read<SystemVersion>(systemVersion);
+                const auto *version{reinterpret_cast<const char *>(systemVersion.displayVersion)};
+                const auto length{strnlen(version, sizeof(systemVersion.displayVersion))};
+                if (length == 0 || length == sizeof(systemVersion.displayVersion))
+                    continue;
+                return env->NewStringUTF(std::string(version, length).c_str());
+            } catch (const std::exception &e) {
+                __android_log_print(ANDROID_LOG_WARN, "StratoFirmware", "Skipping unreadable firmware NCA %s: %s", entry.name.c_str(), e.what());
+            } catch (...) {
+                __android_log_print(ANDROID_LOG_WARN, "StratoFirmware", "Skipping unreadable firmware NCA %s", entry.name.c_str());
+            }
         }
+    } catch (const std::exception &e) {
+        __android_log_print(ANDROID_LOG_ERROR, "StratoFirmware", "Could not detect firmware version: %s", e.what());
+    } catch (...) {
+        __android_log_write(ANDROID_LOG_ERROR, "StratoFirmware", "Unknown error detecting firmware version");
     }
 
     return env->NewStringUTF("");
@@ -187,6 +203,7 @@ std::vector<skyline::u8> decodeBfttfFont(const std::shared_ptr<skyline::vfs::Bac
 }
 
 extern "C" JNIEXPORT void Java_org_stratoemu_strato_preference_FirmwareImportPreference_extractFonts(JNIEnv *env, jobject thiz, jstring systemArchivesPathJstring, jstring keysPathJstring, jstring fontsPath) {
+    try {
     // Fonts are stored in the following NCAs
     // 0x0100000000000810 -> "FontNintendoExtended"
     // 0x0100000000000811 -> "FontStandard"
@@ -237,5 +254,11 @@ extern "C" JNIEXPORT void Java_org_stratoemu_strato_preference_FirmwareImportPre
                 ttfFile->Write(decodedFont);
             }
         }
+    }
+
+    } catch (const std::exception &e) {
+        __android_log_print(ANDROID_LOG_ERROR, "StratoFirmware", "Font extraction failed: %s", e.what());
+    } catch (...) {
+        __android_log_write(ANDROID_LOG_ERROR, "StratoFirmware", "Unknown error extracting firmware fonts");
     }
 }
