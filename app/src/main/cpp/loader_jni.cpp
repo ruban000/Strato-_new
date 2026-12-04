@@ -109,6 +109,14 @@ extern "C" JNIEXPORT jstring Java_org_stratoemu_strato_preference_FirmwareImport
                 auto nca{skyline::vfs::NCA(backing, keyStore)};
                 if (nca.header.programId != systemVersionProgramId)
                     continue;
+
+                // The SystemVersion title's CNMT/meta NCA can share the
+                // title ID but only contains PFS0 metadata, not the RomFS
+                // holding the SystemVersion "file". Ignore Meta NCAs and
+                // inspect the matching content archives instead.
+                if (nca.header.contentType == skyline::vfs::NcaContentType::Meta)
+                    continue;
+
                 ++systemVersionCandidates;
                 if (nca.romFs == nullptr) {
                     systemVersionError = "SystemVersion NCA " + entry.name + " has no supported RomFS section. NCA content type=" + std::to_string(static_cast<unsigned>(nca.header.contentType)) + "; sections=[";
