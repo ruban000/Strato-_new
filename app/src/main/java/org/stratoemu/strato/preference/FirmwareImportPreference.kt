@@ -6,10 +6,14 @@
 package org.stratoemu.strato.preference
 
 import android.content.Context
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.util.AttributeSet
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.preference.Preference
@@ -108,8 +112,22 @@ class FirmwareImportPreference @JvmOverloads constructor(context : Context, attr
                 }
 
                 Handler(Looper.getMainLooper()).post {
+                    val activity = context as SettingsActivity
                     val displayMessage = diagnosticMessage ?: context.getString(messageToShow)
-                    Snackbar.make((context as SettingsActivity).binding.root, displayMessage, Snackbar.LENGTH_LONG).show()
+                    if (diagnosticMessage != null) {
+                        AlertDialog.Builder(activity)
+                            .setTitle("Firmware import failed")
+                            .setMessage(displayMessage)
+                            .setPositiveButton("Copy") { _, _ ->
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                clipboard.setPrimaryClip(ClipData.newPlainText("Firmware import diagnostic", displayMessage))
+                                Toast.makeText(context, "Diagnostic copied", Toast.LENGTH_SHORT).show()
+                            }
+                            .setNegativeButton("Close", null)
+                            .show()
+                    } else {
+                        Snackbar.make(activity.binding.root, displayMessage, Snackbar.LENGTH_LONG).show()
+                    }
                 }
             }
 
