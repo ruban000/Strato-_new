@@ -128,29 +128,35 @@ extern "C" JNIEXPORT jstring JNICALL Java_org_stratoemu_strato_preference_Firmwa
     };
     static_assert(sizeof(SystemVersion) == 0x100);
 
-    constexpr skyline::u64 systemVersionProgramId{0x0100000000000809};
-    auto systemArchivesFileSystem{std::make_shared<skyline::vfs::OsFileSystem>(skyline::JniString(env, systemArchivesPathJstring))};
-    auto systemArchives{systemArchivesFileSystem->OpenDirectory("")};
-    auto keyStore{std::make_shared<skyline::crypto::KeyStore>(skyline::JniString(env, keysPathJstring))};
+    try {
+        constexpr skyline::u64 systemVersionProgramId{0x0100000000000809};
+        auto systemArchivesFileSystem{std::make_shared<skyline::vfs::OsFileSystem>(skyline::JniString(env, systemArchivesPathJstring))};
+        auto systemArchives{systemArchivesFileSystem->OpenDirectory("")};
+        auto keyStore{std::make_shared<skyline::crypto::KeyStore>(skyline::JniString(env, keysPathJstring))};
 
-    constexpr char hexDigits[]{"0123456789abcdef"};
-    for (const auto &entry : systemArchives->Read()) {
-        auto backing{systemArchivesFileSystem->OpenFile(entry.name)};
-        auto nca{skyline::vfs::NCA(backing, keyStore)};
-        if (nca.header.programId == systemVersionProgramId && nca.romFs != nullptr) {
-            auto controlRomFs{std::make_shared<skyline::vfs::RomFileSystem>(nca.romFs)};
-            auto file{controlRomFs->OpenFile("file")};
-            SystemVersion systemVersion{};
-            file->Read<SystemVersion>(systemVersion);
-            const auto *bytes{reinterpret_cast<const skyline::u8 *>(&systemVersion)};
-            std::string encoded;
-            encoded.reserve(sizeof(SystemVersion) * 2);
-            for (size_t i{}; i < sizeof(SystemVersion); ++i) {
-                encoded.push_back(hexDigits[bytes[i] >> 4]);
-                encoded.push_back(hexDigits[bytes[i] & 0xF]);
+        constexpr char hexDigits[]{"0123456789abcdef"};
+        for (const auto &entry : systemArchives->Read()) {
+            auto backing{systemArchivesFileSystem->OpenFile(entry.name)};
+            auto nca{skyline::vfs::NCA(backing, keyStore)};
+            if (nca.header.programId == systemVersionProgramId && nca.romFs != nullptr) {
+                auto controlRomFs{std::make_shared<skyline::vfs::RomFileSystem>(nca.romFs)};
+                auto file{controlRomFs->OpenFile("file")};
+                SystemVersion systemVersion{};
+                file->Read<SystemVersion>(systemVersion);
+                const auto *bytes{reinterpret_cast<const skyline::u8 *>(&systemVersion)};
+                std::string encoded;
+                encoded.reserve(sizeof(SystemVersion) * 2);
+                for (size_t i{}; i < sizeof(SystemVersion); ++i) {
+                    encoded.push_back(hexDigits[bytes[i] >> 4]);
+                    encoded.push_back(hexDigits[bytes[i] & 0xF]);
+                }
+                return env->NewStringUTF(encoded.c_str());
             }
-            return env->NewStringUTF(encoded.c_str());
         }
+    } catch (const std::exception &e) {
+        __android_log_print(ANDROID_LOG_ERROR, "StratoFirmware", "Could not read firmware version record: %s", e.what());
+    } catch (...) {
+        __android_log_write(ANDROID_LOG_ERROR, "StratoFirmware", "Unknown error reading firmware version record");
     }
     return env->NewStringUTF("");
 }
