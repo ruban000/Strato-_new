@@ -16,6 +16,7 @@
 #include "codec/IHardwareOpusDecoderManager.h"
 #include "fatalsrv/IService.h"
 #include "hid/IHidServer.h"
+#include "hid/IHidSystemServer.h"
 #include "irs/IIrSensorServer.h"
 #include "irs/iirsensor_core.h"
 #include "timesrv/IStaticService.h"
@@ -101,6 +102,7 @@ namespace skyline::service {
             SERVICE_CASE(audio::IAudioRendererManager, "audren:u")
             SERVICE_CASE(codec::IHardwareOpusDecoderManager, "hwopus")
             SERVICE_CASE(hid::IHidServer, "hid")
+            SERVICE_CASE(hid::IHidSystemServer, "hid:sys")
             SERVICE_CASE(irs::IIrSensorServer, "irs", globalServiceState->sharedIirCore)
             SERVICE_CASE(timesrv::IStaticService, "time:s", globalServiceState->timesrv, timesrv::constant::StaticServiceSystemPermissions) // Both of these would be registered after TimeServiceManager::Setup normally but we call that in the GlobalServiceState constructor so can just list them here directly
             SERVICE_CASE(timesrv::IStaticService, "time:su", globalServiceState->timesrv, timesrv::constant::StaticServiceSystemUpdatePermissions)

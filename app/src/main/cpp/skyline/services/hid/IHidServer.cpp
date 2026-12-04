@@ -313,4 +313,8 @@ namespace skyline::service::hid {
     Result IHidServer::SetPalmaBoostMode(type::KSession &session, ipc::IpcRequest &request, ipc::IpcResponse &response) {
         return {};
     }
+
+    Result IHidServer::UnimplementedCommand(type::KSession &session, ipc::IpcRequest &request, ipc::IpcResponse &response) {
+        return result::NotImplemented;
+    }
 }
