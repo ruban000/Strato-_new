@@ -96,6 +96,7 @@ extern "C" JNIEXPORT jstring Java_org_stratoemu_strato_preference_FirmwareImport
     size_t scanned{};
     size_t systemVersionCandidates{};
     std::string lastError;
+    std::string systemVersionError;
     try {
         auto systemArchivesFileSystem{std::make_shared<skyline::vfs::OsFileSystem>(skyline::JniString(env, systemArchivesPathJstring))};
         auto systemArchives{systemArchivesFileSystem->OpenDirectory("")};
@@ -110,7 +111,21 @@ extern "C" JNIEXPORT jstring Java_org_stratoemu_strato_preference_FirmwareImport
                     continue;
                 ++systemVersionCandidates;
                 if (nca.romFs == nullptr) {
-                    lastError = "SystemVersion NCA was recognized, but its RomFS could not be opened (" + entry.name + ").";
+                    systemVersionError = "SystemVersion NCA " + entry.name + " has no supported RomFS section. NCA content type=" + std::to_string(static_cast<unsigned>(nca.header.contentType)) + "; sections=[";
+                    for (size_t i{}; i < nca.header.sectionHeaders.size(); ++i) {
+                        const auto &section{nca.header.sectionHeaders[i]};
+                        const auto &range{nca.header.fsEntries[i]};
+                        if (range.startOffset == range.endOffset)
+                            continue;
+                        if (systemVersionError.back() != '[')
+                            systemVersionError += "; ";
+                        systemVersionError += std::to_string(i) + ":fs=" + std::to_string(static_cast<unsigned>(section.fsType)) +
+                            ",hash=" + std::to_string(static_cast<unsigned>(section.hashType)) +
+                            ",enc=" + std::to_string(static_cast<unsigned>(section.encryptionType)) +
+                            ",gen=" + std::to_string(section.generation) +
+                            ",range=" + std::to_string(range.startOffset) + "-" + std::to_string(range.endOffset);
+                    }
+                    systemVersionError += "].";
                     continue;
                 }
 
@@ -142,8 +157,10 @@ extern "C" JNIEXPORT jstring Java_org_stratoemu_strato_preference_FirmwareImport
     }
 
     std::string diagnostic{"ERROR: Firmware scan found " + std::to_string(scanned) + " NCA files; SystemVersion matches: " + std::to_string(systemVersionCandidates) + "."};
-    if (!lastError.empty())
-        diagnostic += " Last failure: " + lastError;
+    if (!systemVersionError.empty())
+        diagnostic += " SystemVersion failure: " + systemVersionError;
+    else if (!lastError.empty())
+        diagnostic += " Last unrelated NCA failure: " + lastError;
     else if (scanned == 0)
         diagnostic += " The selected directory is empty.";
     else if (systemVersionCandidates == 0)
