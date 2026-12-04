@@ -215,6 +215,22 @@ namespace skyline::soc::gm20b {
             }
         }()};
 
+        // Capture the actual pushbuffer words for the first entries. In particular, a
+        // one-word GPFIFO entry is a pushbuffer payload, not a control opcode.
+        static u32 loggedPushBufferPayloads{};
+        if (loggedPushBufferPayloads < 64) {
+            const size_t wordCount{std::min<size_t>(pushBuffer.size(), 8)};
+            std::string words;
+            for (size_t i{}; i < wordCount; i++) {
+                if (i)
+                    words += ", ";
+                words += fmt::format("[{}]=0x{:08X}", i, pushBuffer[i]);
+            }
+            LOGI("GPU trace: GPFIFO pushbuffer payload #{} (address: 0x{:X}, words: {}, raw entry: 0x{:08X}:0x{:08X}, data: {})",
+                 ++loggedPushBufferPayloads, gpEntry.Address(), pushBuffer.size(),
+                 gpEntry.entry1, gpEntry.entry0, words);
+        }
+
         bool pushbufferDirty{false};
 
         for (auto range : pushBufferMappedRanges) {
@@ -422,9 +438,10 @@ namespace skyline::soc::gm20b {
                 LOGD("Processing pushbuffer: 0x{:X}, Size: 0x{:X}", gpEntry.Address(), +gpEntry.size);
 
                 if (loggedGpfifoEntries < 256) {
-                    LOGI("GPU trace: GPFIFO worker received entry #{} (address: 0x{:X}, words: {}, opcode: {}, fetch: {})",
+                    LOGI("GPU trace: GPFIFO worker received entry #{} (address: 0x{:X}, words: {}, raw entry: 0x{:08X}:0x{:08X}, get: 0x{:08X}, getHi: 0x{:02X}, fetch: {})",
                          ++loggedGpfifoEntries, gpEntry.Address(), +gpEntry.size,
-                         static_cast<u32>(gpEntry.opcode), static_cast<u32>(gpEntry.fetch));
+                         gpEntry.entry1, gpEntry.entry0, gpEntry.get, gpEntry.getHi,
+                         static_cast<u32>(gpEntry.fetch));
                 }
 
                 if (!channelLocked) {
