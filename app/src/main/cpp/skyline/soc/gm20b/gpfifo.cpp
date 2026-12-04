@@ -437,7 +437,7 @@ namespace skyline::soc::gm20b {
                 if (loggedGpfifoEntries < 256) {
                     LOGI("GPU trace: GPFIFO worker received entry #{} (address: 0x{:X}, words: {}, raw entry: 0x{:08X}:0x{:08X}, get: 0x{:08X}, getHi: 0x{:02X}, fetch: {})",
                          ++loggedGpfifoEntries, gpEntry.Address(), +gpEntry.size,
-                         gpEntry.entry1, gpEntry.entry0, gpEntry.get, gpEntry.getHi,
+                         gpEntry.entry1, gpEntry.entry0, static_cast<u32>(gpEntry.get), static_cast<u32>(gpEntry.getHi),
                          static_cast<u32>(gpEntry.fetch));
                 }
 
