@@ -26,6 +26,15 @@ namespace skyline::nce {
 
         const auto &state{*ctx->state};
         auto svc{kernel::svc::SvcTable[svcId]};
+        // Keep a small, global trace window so a stalled guest syscall can be identified
+        // without flooding the Android log during normal emulation.
+        static std::atomic<u32> svcTraceCount{};
+        const u32 traceIndex{svcTraceCount.fetch_add(1, std::memory_order_relaxed)};
+        const bool traceSvc{traceIndex < 256};
+        if (traceSvc)
+            LOGI("Guest SVC trace: enter #{} thread={} id=0x{:X} name={} x0=0x{:X} x1=0x{:X} x2=0x{:X} x3=0x{:X}",
+                 traceIndex + 1, state.thread->id, svcId, svc ? svc.name : "unimplemented",
+                 ctx->regs[0], ctx->regs[1], ctx->regs[2], ctx->regs[3]);
         try {
             if (svc) [[likely]] {
                 TRACE_EVENT("kernel", perfetto::StaticString{svc.name});
@@ -40,6 +49,10 @@ namespace skyline::nce {
                 kernel::Scheduler::YieldPending = false;
                 state.scheduler->WaitSchedule();
             }
+
+            if (traceSvc)
+                LOGI("Guest SVC trace: exit #{} thread={} id=0x{:X} name={} result=0x{:X}",
+                     traceIndex + 1, state.thread->id, svcId, svc.name, ctx->regs[0]);
         } catch (const signal::SignalException &e) {
             if (e.signal != SIGINT) {
                 LOGENF("{} (SVC: {})\nStack Trace:{}", e.what(), svc.name, state.loader->GetStackTrace(e.frames));
