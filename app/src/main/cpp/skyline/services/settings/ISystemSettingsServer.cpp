@@ -16,7 +16,8 @@ namespace skyline::service::settings {
                 if (value >= 'A' && value <= 'F') return value - 'A' + 10;
                 return -1;
             };
-            auto *bytes{reinterpret_cast<u8 *>(&version)};
+            SysVerTitle imported{};
+            auto *bytes{reinterpret_cast<u8 *>(&imported)};
             bool valid{true};
             for (size_t i{}; i < sizeof(SysVerTitle); ++i) {
                 int high{decodeNibble(encoded[i * 2])};
@@ -27,7 +28,9 @@ namespace skyline::service::settings {
                 }
                 bytes[i] = static_cast<u8>((high << 4) | low);
             }
-            if (!valid)
+            if (valid)
+                version = imported;
+            else
                 LOGW("Imported firmware SystemVersion record is malformed; using fallback version");
         }
         request.outputBuf.at(0).as<SysVerTitle>() = version;
