@@ -119,7 +119,7 @@ namespace skyline::soc::gm20b::engine::maxwell3d {
             batchEnableState.drawActive = false;
             bool renderEnabled{CheckRenderEnable()};
             static u32 gpuTraceDeferredDrawCount{};
-            if (gpuTraceDeferredDrawCount < 32) {
+            if (gpuTraceDeferredDrawCount < 256) {
                 LOGI("GPU trace: Maxwell3D deferred draw #{} (render enabled: {}, indexed: {}, topology: {}, count: {}, first: {}, instances: {}, vertex offset: {}, first instance: {})",
                      ++gpuTraceDeferredDrawCount, renderEnabled, deferredDraw.indexed, static_cast<u32>(deferredDraw.drawTopology),
                      deferredDraw.drawCount, deferredDraw.drawFirst, deferredDraw.instanceCount, deferredDraw.drawBaseVertex, deferredDraw.drawBaseInstance);
@@ -143,13 +143,13 @@ namespace skyline::soc::gm20b::engine::maxwell3d {
         }
         auto traceDrawTrigger = [method, argument]() {
             static u32 count{};
-            if (count < 64)
+            if (count < 256)
                 LOGI("GPU trace: Maxwell3D DRAW trigger #{} (method: 0x{:03X}, argument: 0x{:08X})", ++count, method, argument);
         };
 
         auto traceDrawActivation = [this, method, argument]() {
             static u32 count{};
-            if (count < 64) {
+            if (count < 256) {
                 LOGI("GPU trace: Maxwell3D draw state activated #{} (method: 0x{:03X}, argument: 0x{:08X}, count: {}, first: {}, instances: {}, indexed: {}, topology: {})",
                      ++count, method, argument, deferredDraw.drawCount, deferredDraw.drawFirst,
                      deferredDraw.instanceCount, deferredDraw.indexed, static_cast<u32>(deferredDraw.drawTopology));

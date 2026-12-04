@@ -279,9 +279,10 @@ namespace skyline::soc::gm20b {
             // Log the first pushbuffer method headers to identify which guest GPU methods
             // are being dispatched before the command executor receives an empty batch.
             static u32 loggedPushBufferMethodHeaders{};
-            if (loggedPushBufferMethodHeaders < 12) {
-                LOGI("GPU trace: Pushbuffer method header #{} (raw: 0x{:08X}, method: 0x{:03X}, subchannel: {}, secOp: {}, count/immediate: {})",
-                     loggedPushBufferMethodHeaders + 1, methodHeader.raw, static_cast<u32>(methodHeader.methodAddress),
+            if (loggedPushBufferMethodHeaders < 256) {
+                LOGI("GPU trace: Pushbuffer method header #{} (entry address: 0x{:X}, word offset: {}, raw: 0x{:08X}, method: 0x{:03X}, subchannel: {}, secOp: {}, count/immediate: {})",
+                     loggedPushBufferMethodHeaders + 1, gpEntry.Address(), static_cast<size_t>(std::distance(pushBuffer.begin(), entry)),
+                     methodHeader.raw, static_cast<u32>(methodHeader.methodAddress),
                      static_cast<u32>(methodHeader.methodSubChannel), static_cast<u32>(methodHeader.secOp),
                      methodHeader.secOp == PushBufferMethodHeader::SecOp::ImmdDataMethod
                          ? static_cast<u32>(methodHeader.immdData)
@@ -414,16 +415,16 @@ namespace skyline::soc::gm20b {
         try {
             bool channelLocked{};
 
-            static bool loggedFirstGpfifoEntry{};
-            static bool loggedFirstGpfifoProcessed{};
+            static u32 loggedGpfifoEntries{};
+            static u32 loggedGpfifoProcessed{};
             static bool loggedFirstExecutorSubmit{};
             gpEntries.Process([this, &channelLocked](GpEntry gpEntry) {
                 LOGD("Processing pushbuffer: 0x{:X}, Size: 0x{:X}", gpEntry.Address(), +gpEntry.size);
 
-                if (!loggedFirstGpfifoEntry) {
-                    LOGI("GPU trace: GPFIFO worker received first entry (address: 0x{:X}, words: {}, opcode: {}, fetch: {})",
-                         gpEntry.Address(), +gpEntry.size, static_cast<u32>(gpEntry.opcode), static_cast<u32>(gpEntry.fetch));
-                    loggedFirstGpfifoEntry = true;
+                if (loggedGpfifoEntries < 256) {
+                    LOGI("GPU trace: GPFIFO worker received entry #{} (address: 0x{:X}, words: {}, opcode: {}, fetch: {})",
+                         ++loggedGpfifoEntries, gpEntry.Address(), +gpEntry.size,
+                         static_cast<u32>(gpEntry.opcode), static_cast<u32>(gpEntry.fetch));
                 }
 
                 if (!channelLocked) {
@@ -432,9 +433,9 @@ namespace skyline::soc::gm20b {
                 }
 
                 Process(gpEntry);
-                if (!loggedFirstGpfifoProcessed) {
-                    LOGI("GPU trace: GPFIFO worker finished processing first entry");
-                    loggedFirstGpfifoProcessed = true;
+                if (loggedGpfifoProcessed < 256) {
+                    LOGI("GPU trace: GPFIFO worker finished entry #{} (address: 0x{:X}, words: {})",
+                         ++loggedGpfifoProcessed, gpEntry.Address(), +gpEntry.size);
                 }
             }, [this, &channelLocked]() {
                 // If we run out of GpEntries to process ensure we submit any remaining GPU work before waiting for more to arrive
