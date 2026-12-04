@@ -7,6 +7,9 @@ package org.stratoemu.strato.preference
 
 import android.content.Context
 import android.util.AttributeSet
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.preference.Preference
@@ -34,45 +37,65 @@ class FirmwareImportPreference @JvmOverloads constructor(context : Context, attr
 
     private val documentPicker = (context as ComponentActivity).registerForActivityResult(ActivityResultContracts.OpenDocument()) {
         it?.let { uri ->
-            val inputZip = context.contentResolver.openInputStream(uri)
-            if (inputZip == null) {
-                Snackbar.make((context as SettingsActivity).binding.root, R.string.error, Snackbar.LENGTH_LONG).show()
-                return@registerForActivityResult
-            }
-
             val cacheFirmwareDir = File("${context.cacheDir.path}/registered/")
 
             val task : () -> Unit = {
-                var messageToShow : Int
+                var messageToShow = R.string.error
 
                 try {
-                    // Unzip in cache dir to not delete previous firmware in case the zip given doesn't contain a valid one
-                    ZipUtils.unzip(inputZip, cacheFirmwareDir)
+                    // Keep the content URI stream on the worker thread and always close it.
+                    val inputZip = context.contentResolver.openInputStream(uri)
+                        ?: throw IOException("Unable to open selected firmware archive")
+                    inputZip.use { ZipUtils.unzip(it, cacheFirmwareDir) }
 
                     val firmware = isFirmwareValid(cacheFirmwareDir)
-                    messageToShow = if (!firmware.valid) {
-                        R.string.import_firmware_invalid_contents
+                    if (!firmware.valid) {
+                        messageToShow = R.string.import_firmware_invalid_contents
                     } else {
-                        firmwarePath.deleteRecursively()
-                        cacheFirmwareDir.copyRecursively(firmwarePath, true)
+                        // Copy only after validation, preserving the currently installed firmware
+                        // until the new archive has passed validation.
+                        val newFirmwareDir = File("${context.cacheDir.path}/registered-install/")
+                        newFirmwareDir.deleteRecursively()
+                        cacheFirmwareDir.copyRecursively(newFirmwareDir, true)
+                        if (!firmwarePath.exists() && !firmwarePath.mkdirs()) {
+                            throw IOException("Unable to create firmware installation directory")
+                        }
+                        newFirmwareDir.copyRecursively(firmwarePath, true)
+                        newFirmwareDir.deleteRecursively()
+
                         persistString(firmware.version)
-                        val firmwareRecord = fetchFirmwareVersionRecord(cacheFirmwareDir.path, keysPath)
-                        PreferenceManager.getDefaultSharedPreferences(context).edit()
-                            .putString("firmware_record", firmwareRecord.takeIf { it.length == 0x200 } ?: "")
-                            .apply()
-                        extractFonts(firmwarePath.path, keysPath, fontsPath)
+                        // The version record is optional for installation; never let an optional
+                        // metadata extraction failure roll back a valid firmware import.
+                        try {
+                            val firmwareRecord = fetchFirmwareVersionRecord(cacheFirmwareDir.path, keysPath)
+                            PreferenceManager.getDefaultSharedPreferences(context).edit()
+                                .putString("firmware_record", firmwareRecord.takeIf { it.length == 0x200 } ?: "")
+                                .apply()
+                        } catch (e : Exception) {
+                            Log.w("FirmwareImport", "Could not extract firmware version record", e)
+                        }
+                        try {
+                            extractFonts(firmwarePath.path, keysPath, fontsPath)
+                        } catch (e : Exception) {
+                            Log.w("FirmwareImport", "Could not extract firmware fonts", e)
+                        }
                         CoroutineScope(Dispatchers.Main).launch {
                             notifyChanged()
                         }
-                        R.string.import_firmware_success
+                        messageToShow = R.string.import_firmware_success
                     }
-                } catch (e : IOException) {
+                } catch (e : Exception) {
+                    Log.e("FirmwareImport", "Firmware installation failed", e)
                     messageToShow = R.string.error
                 } finally {
                     cacheFirmwareDir.deleteRecursively()
                 }
 
-                Snackbar.make((context as SettingsActivity).binding.root, messageToShow, Snackbar.LENGTH_LONG).show()
+                // TaskViewModel executes this task on Dispatchers.IO. UI notifications must run
+                // on the main thread or Android may terminate the activity.
+                Handler(Looper.getMainLooper()).post {
+                    Snackbar.make((context as SettingsActivity).binding.root, messageToShow, Snackbar.LENGTH_LONG).show()
+                }
             }
 
             IndeterminateProgressDialogFragment.newInstance(context as SettingsActivity, R.string.import_firmware_in_progress, task)
