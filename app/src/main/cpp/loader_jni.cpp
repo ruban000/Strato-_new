@@ -107,12 +107,7 @@ extern "C" JNIEXPORT jstring Java_org_stratoemu_strato_preference_FirmwareImport
             try {
                 auto backing{systemArchivesFileSystem->OpenFile(entry.name)};
                 auto nca{skyline::vfs::NCA(backing, keyStore)};
-                // A CNMT/meta NCA can carry the same program ID as the
-                // application it describes. SystemVersion itself must be a
-                // Program NCA; accepting Meta NCAs produces false matches
-                // such as *.cnmt.nca and then incorrectly reports no RomFS.
-                if (nca.header.contentType != skyline::vfs::NcaContentType::Program ||
-                    nca.header.programId != systemVersionProgramId)
+                if (nca.header.programId != systemVersionProgramId)
                     continue;
                 ++systemVersionCandidates;
                 if (nca.romFs == nullptr) {
