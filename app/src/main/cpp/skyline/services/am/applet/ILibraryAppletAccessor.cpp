@@ -14,10 +14,12 @@ namespace skyline::service::am {
           stateChangeEvent(std::make_shared<type::KEvent>(state, false)),
           popNormalOutDataEvent((std::make_shared<type::KEvent>(state, false))),
           popInteractiveOutDataEvent((std::make_shared<type::KEvent>(state, false))),
+          unknownEvent(std::make_shared<type::KEvent>(state, false)),
           applet(skyline::applet::CreateApplet(state, manager, appletId, stateChangeEvent, popNormalOutDataEvent, popInteractiveOutDataEvent, appletMode)) {
         stateChangeEventHandle = state.process->InsertItem(stateChangeEvent);
         popNormalOutDataEventHandle = state.process->InsertItem(popNormalOutDataEvent);
         popInteractiveOutDataEventHandle = state.process->InsertItem(popInteractiveOutDataEvent);
+        unknownEventHandle = state.process->InsertItem(unknownEvent);
         LOGD("Applet accessor for {} ID created with appletMode 0x{:X}", ToString(appletId), appletMode);
     }
 
@@ -68,6 +70,11 @@ namespace skyline::service::am {
 
     Result ILibraryAppletAccessor::GetPopInteractiveOutDataEvent(type::KSession &session, ipc::IpcRequest &request, ipc::IpcResponse &response) {
         response.copyHandles.push_back(popInteractiveOutDataEventHandle);
+        return {};
+    }
+
+    Result ILibraryAppletAccessor::Unknown170(type::KSession &session, ipc::IpcRequest &request, ipc::IpcResponse &response) {
+        response.copyHandles.push_back(unknownEventHandle);
         return {};
     }
 
