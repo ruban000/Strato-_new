@@ -364,6 +364,7 @@ add_library(skyline SHARED
         ${source_DIR}/skyline/services/ldn/IUserServiceCreator.cpp
         ${source_DIR}/skyline/services/ldn/IUserLocalCommunicationService.cpp
         ${source_DIR}/skyline/services/account/IAccountServiceForApplication.cpp
+        ${source_DIR}/skyline/services/account/IAccountPinCodeService.cpp
         ${source_DIR}/skyline/services/account/IManagerForApplication.cpp
         ${source_DIR}/skyline/services/account/IProfile.cpp
         ${source_DIR}/skyline/services/account/IAsyncContext.cpp

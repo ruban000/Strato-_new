@@ -48,4 +48,15 @@ namespace skyline::service::settings {
         response.Push<i32>(0);
         return {};
     }
+
+    Result ISystemSettingsServer::GetAccountUserSettings(type::KSession &session, ipc::IpcRequest &request, ipc::IpcResponse &response) {
+        response.Push<u32>(0);
+        request.outputBuf.at(0).as<AccountUserSettings>() = AccountUserSettings{};
+        return {};
+    }
+
+    Result ISystemSettingsServer::GetDefaultAccountUserSettings(type::KSession &session, ipc::IpcRequest &request, ipc::IpcResponse &response) {
+        request.outputBuf.at(0).as<AccountUserSettings>() = AccountUserSettings{};
+        return {};
+    }
 }
