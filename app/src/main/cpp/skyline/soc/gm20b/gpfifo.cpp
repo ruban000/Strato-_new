@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright © 2020 Skyline Team and Contributors (https://github.com/skyline-emu/)
 
+#include <atomic>
 #include <gpu.h>
 #include <common/signal.h>
 #include <common/settings.h>
@@ -485,10 +486,19 @@ namespace skyline::soc::gm20b {
     }
 
     void ChannelGpfifo::Push(span<GpEntry> entries) {
+        static std::atomic<u32> loggedPushBatches{};
+        const u32 index{loggedPushBatches.fetch_add(1, std::memory_order_relaxed)};
+        if (index < 256)
+            LOGI("GPU trace: guest submitted GPFIFO batch #{} (entries: {})", index + 1, entries.size());
         gpEntries.Append(entries);
     }
 
     void ChannelGpfifo::Push(GpEntry entry) {
+        static std::atomic<u32> loggedSinglePushes{};
+        const u32 index{loggedSinglePushes.fetch_add(1, std::memory_order_relaxed)};
+        if (index < 256)
+            LOGI("GPU trace: guest submitted single GPFIFO entry #{} (address: 0x{:X}, words: {})",
+                 index + 1, entry.Address(), +entry.size);
         gpEntries.Push(entry);
     }
 
