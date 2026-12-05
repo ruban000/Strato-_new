@@ -36,12 +36,47 @@ jobs:
           packages: platform-tools
       - name: Install SDK and NDK
         run: sdkmanager 'platforms;android-34' 'build-tools;34.0.0' 'ndk;26.1.10909125' 'cmake;3.22.1'
-      - name: Build ARM64 APK
+      - name: Prepare required release signing key
+        if: github.event_name != 'pull_request'
+        id: signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
         shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "${KEYSTORE_BASE64:-}" ] || [ -z "${KEYSTORE_PASSWORD:-}" ]; then
+            echo "ERROR: KEYSTORE_BASE64 and KEYSTORE_PASSWORD are required. Refusing to create a differently signed APK." >&2
+            exit 1
+          fi
+          echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/strato-release.keystore"
+          chmod 600 "$RUNNER_TEMP/strato-release.keystore"
+          alias="$(keytool -list -keystore "$RUNNER_TEMP/strato-release.keystore" -storepass "$KEYSTORE_PASSWORD" 2>/dev/null | sed -n 's/^\\([^,]*\\),.*/\\1/p' | head -n 1)"
+          if [ -z "$alias" ]; then
+            echo "ERROR: Could not read a signing alias from the configured keystore." >&2
+            exit 1
+          fi
+          echo "store_file=$RUNNER_TEMP/strato-release.keystore" >> "$GITHUB_OUTPUT"
+          echo "key_alias=$alias" >> "$GITHUB_OUTPUT"
+      - name: Build ARM64 APK
+        if: github.event_name != 'pull_request'
+        shell: bash
+        env:
+          STRATO_KEYSTORE_FILE: ${{ steps.signing.outputs.store_file }}
+          STRATO_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          STRATO_KEY_ALIAS: ${{ steps.signing.outputs.key_alias }}
+          STRATO_KEY_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
         run: |
           set -euo pipefail
           chmod +x gradlew
           export CMAKE_BUILD_PARALLEL_LEVEL=2
+          ./gradlew :app:assembleMainlineRelease --no-daemon --max-workers=2 --stacktrace 2>&1 | tee build.log
+      - name: Build PR validation variant
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
           ./gradlew :app:assembleMainlineRelease --no-daemon --max-workers=2 --stacktrace 2>&1 | tee build.log
       - uses: actions/upload-artifact@v4
         with:
