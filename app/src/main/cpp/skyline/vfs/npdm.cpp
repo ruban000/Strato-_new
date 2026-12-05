@@ -62,12 +62,55 @@ namespace skyline::vfs {
                         threadInfo.coreMask.set(core);
                     break;
 
+                case 4: {
+                    const u32 syscallMask{(capability.raw >> 5) & 0x00FFFFFF};
+                    const u32 syscallMaskIndex{(capability.raw >> 29) & 0x7};
+                    LOGINF("NPDM Kernel Capability: SyscallMask index={} mask=0x{:06X}", syscallMaskIndex, syscallMask);
+                    break;
+                }
+
+                case 6:
+                    LOGINF("NPDM Kernel Capability: MemoryMap descriptor=0x{:08X} (mapping descriptors are paired)", capability.raw);
+                    break;
+
+                case 7:
+                    LOGINF("NPDM Kernel Capability: IoMemoryMap descriptor=0x{:08X}", capability.raw);
+                    break;
+
+                case 10:
+                    LOGINF("NPDM Kernel Capability: MemoryRegionMap descriptor=0x{:08X}", capability.raw);
+                    break;
+
+                case 11: {
+                    const u32 irq0{(capability.raw >> 12) & 0x3FF};
+                    const u32 irq1{(capability.raw >> 22) & 0x3FF};
+                    LOGINF("NPDM Kernel Capability: InterruptPair irq0=0x{:X} irq1=0x{:X}", irq0, irq1);
+                    break;
+                }
+
+                case 13: {
+                    const u32 programType{(capability.raw >> 14) & 0x7};
+                    LOGINF("NPDM Kernel Capability: ProgramType={}", programType);
+                    break;
+                }
+
                 case 14:
                     kernelVersion.minorVersion = capability.kernelVersion.minorVersion;
                     kernelVersion.majorVersion = capability.kernelVersion.majorVersion;
                     break;
 
+                case 15: {
+                    const u32 handleTableSize{(capability.raw >> 16) & 0x3FF};
+                    LOGINF("NPDM Kernel Capability: HandleTableSize={}", handleTableSize);
+                    break;
+                }
+
+                case 16:
+                    LOGINF("NPDM Kernel Capability: MiscFlags descriptor=0x{:08X}", capability.raw);
+                    break;
+
                 default:
+                    LOGW("NPDM Kernel Capability: Unrecognized descriptor=0x{:08X} trailingOnes={}", capability.raw, trailingOnes);
                     break;
             }
         }
