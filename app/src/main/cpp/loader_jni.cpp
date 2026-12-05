@@ -6,6 +6,7 @@
 #include <fstream>
 #include <filesystem>
 #include <algorithm>
+#include <set>
 #include "skyline/crypto/key_store.h"
 #include "skyline/vfs/nca.h"
 #include "skyline/vfs/os_backing.h"
@@ -347,7 +348,7 @@ namespace {
 
     bool IsSafeExeFsName(const std::string &name) {
         return !name.empty() && name != "." && name != ".." &&
-            name.find('/') == std::string::npos && name.find('\\\\') == std::string::npos;
+            name.find('/') == std::string::npos && name.find('\\') == std::string::npos;
     }
 }
 
