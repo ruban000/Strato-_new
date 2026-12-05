@@ -3,6 +3,9 @@
 
 #include <android/log.h>
 #include <cstring>
+#include <fstream>
+#include <filesystem>
+#include <algorithm>
 #include "skyline/crypto/key_store.h"
 #include "skyline/vfs/nca.h"
 #include "skyline/vfs/os_backing.h"
@@ -323,5 +326,102 @@ extern "C" JNIEXPORT void Java_org_stratoemu_strato_preference_FirmwareImportPre
         __android_log_print(ANDROID_LOG_ERROR, "StratoFirmware", "Font extraction failed: %s", e.what());
     } catch (...) {
         __android_log_write(ANDROID_LOG_ERROR, "StratoFirmware", "Unknown error extracting firmware fonts");
+    }
+}
+
+
+namespace {
+    std::shared_ptr<skyline::vfs::FileSystem> OpenProgramExeFs(JNIEnv *env, jint format, jint fd, jstring keysPath) {
+        auto keyStore{std::make_shared<skyline::crypto::KeyStore>(skyline::JniString(env, keysPath))};
+        auto backing{std::make_shared<skyline::vfs::OsBacking>(fd)};
+        if (format == static_cast<jint>(skyline::loader::RomFormat::NSP)) {
+            skyline::loader::NspLoader loader(backing, keyStore);
+            return loader.GetExeFs();
+        }
+        if (format == static_cast<jint>(skyline::loader::RomFormat::XCI)) {
+            skyline::loader::XciLoader loader(backing, keyStore);
+            return loader.GetExeFs();
+        }
+        return nullptr;
+    }
+
+    bool IsSafeExeFsName(const std::string &name) {
+        return !name.empty() && name != "." && name != ".." &&
+            name.find('/') == std::string::npos && name.find('\\\\') == std::string::npos;
+    }
+}
+
+extern "C" JNIEXPORT jobjectArray JNICALL
+Java_org_stratoemu_strato_loader_ExeFsExporter_listFiles(JNIEnv *env, jobject, jint format, jint fd, jstring keysPath) {
+    try {
+        auto exefs{OpenProgramExeFs(env, format, fd, keysPath)};
+        if (!exefs)
+            return nullptr;
+        auto directory{exefs->OpenDirectory("", {false, true})};
+        auto entries{directory->Read()};
+        std::vector<std::string> names;
+        for (const auto &entry : entries) {
+            if (entry.type == skyline::vfs::Directory::EntryType::File && IsSafeExeFsName(entry.name))
+                names.push_back(entry.name);
+        }
+        jclass stringClass{env->FindClass("java/lang/String")};
+        jobjectArray result{env->NewObjectArray(static_cast<jsize>(names.size()), stringClass, nullptr)};
+        for (size_t i{}; i < names.size(); ++i)
+            env->SetObjectArrayElement(result, static_cast<jsize>(i), env->NewStringUTF(names[i].c_str()));
+        return result;
+    } catch (const std::exception &e) {
+        __android_log_print(ANDROID_LOG_ERROR, "StratoExeFS", "Could not list ExeFS: %s", e.what());
+        return nullptr;
+    } catch (...) {
+        __android_log_write(ANDROID_LOG_ERROR, "StratoExeFS", "Could not list ExeFS: unknown native error");
+        return nullptr;
+    }
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_org_stratoemu_strato_loader_ExeFsExporter_extractFiles(JNIEnv *env, jobject, jint format, jint fd, jstring keysPath, jobjectArray selectedNames, jstring outputPath) {
+    try {
+        auto exefs{OpenProgramExeFs(env, format, fd, keysPath)};
+        if (!exefs)
+            return JNI_FALSE;
+        auto directory{exefs->OpenDirectory("", {false, true})};
+        auto entries{directory->Read()};
+        std::set<std::string> available;
+        for (const auto &entry : entries)
+            if (entry.type == skyline::vfs::Directory::EntryType::File && IsSafeExeFsName(entry.name))
+                available.insert(entry.name);
+
+        const std::filesystem::path outputDir{skyline::JniString(env, outputPath)};
+        std::filesystem::create_directories(outputDir);
+        std::vector<skyline::u8> buffer(1024 * 1024);
+        const jsize count{env->GetArrayLength(selectedNames)};
+        for (jsize i{}; i < count; ++i) {
+            auto nameString{static_cast<jstring>(env->GetObjectArrayElement(selectedNames, i))};
+            const std::string name{skyline::JniString(env, nameString)};
+            env->DeleteLocalRef(nameString);
+            if (!IsSafeExeFsName(name) || !available.contains(name))
+                return JNI_FALSE;
+
+            auto file{exefs->OpenFile(name)};
+            std::ofstream output(outputDir / name, std::ios::binary | std::ios::trunc);
+            if (!output)
+                return JNI_FALSE;
+            size_t offset{};
+            while (offset < file->size) {
+                const size_t amount{std::min(buffer.size(), file->size - offset)};
+                file->Read(skyline::span<skyline::u8>{buffer.data(), amount}, offset);
+                output.write(reinterpret_cast<const char *>(buffer.data()), static_cast<std::streamsize>(amount));
+                if (!output)
+                    return JNI_FALSE;
+                offset += amount;
+            }
+        }
+        return JNI_TRUE;
+    } catch (const std::exception &e) {
+        __android_log_print(ANDROID_LOG_ERROR, "StratoExeFS", "ExeFS extraction failed: %s", e.what());
+        return JNI_FALSE;
+    } catch (...) {
+        __android_log_write(ANDROID_LOG_ERROR, "StratoExeFS", "ExeFS extraction failed: unknown native error");
+        return JNI_FALSE;
     }
 }
