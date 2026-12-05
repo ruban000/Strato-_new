@@ -1046,10 +1046,19 @@ namespace skyline::gpu::interconnect::maxwell3d {
             return it->second.get();
 
         diagnostics::ScopedStage timer{diagnostics::Stage::PipelineMiss};
+        static u32 gpuTracePipelineMissCount{};
+        const bool tracePipelineMiss{gpuTracePipelineMissCount < 64};
+        if (tracePipelineMiss)
+            LOGI("GPU trace: graphics pipeline creation begin #{} (shader hashes: 0x{:X}, 0x{:X}, 0x{:X}, 0x{:X}, 0x{:X}, 0x{:X})",
+                 ++gpuTracePipelineMissCount, packedState.shaderHashes[0], packedState.shaderHashes[1],
+                 packedState.shaderHashes[2], packedState.shaderHashes[3], packedState.shaderHashes[4],
+                 packedState.shaderHashes[5]);
         auto bundle{std::make_unique<PipelineStateBundle>()};
         bundle->Reset(packedState);
         auto accessor{RuntimeGraphicsPipelineStateAccessor{std::move(bundle), ctx, textures, constantBuffers, shaderBinaries}};
         auto *pipeline{map.emplace(packedState, std::make_unique<Pipeline>(ctx.gpu, accessor, packedState)).first->second.get()};
+        if (tracePipelineMiss)
+            LOGI("GPU trace: graphics pipeline creation completed (pipeline: {})", static_cast<const void *>(pipeline));
 
         #ifdef PIPELINE_STATS
         auto sharedIt{sharedPipelines.find(pipeline->sourcePackedState.shaderHashes)};
