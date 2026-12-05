@@ -23,16 +23,16 @@ namespace {
     bool IsWriteFault(const ucontext *context) noexcept {
 #if defined(__aarch64__)
         struct ContextHeader {
-            u32 magic;
-            u32 size;
+            skyline::u32 magic;
+            skyline::u32 size;
         };
         struct EsrContext {
             ContextHeader head;
-            u64 esr;
+            skyline::u64 esr;
         };
 
-        constexpr u32 EsrMagic{0x45535201};
-        constexpr u64 WriteNotRead{1ULL << 6};
+        constexpr skyline::u32 EsrMagic{0x45535201};
+        constexpr skyline::u64 WriteNotRead{1ULL << 6};
         const auto *reserved{context->uc_mcontext.__reserved};
         constexpr size_t reservedSize{sizeof(context->uc_mcontext.__reserved)};
 
@@ -71,14 +71,14 @@ namespace skyline::nce {
         auto svc{kernel::svc::SvcTable[svcId]};
         // Keep a small, global trace window so a stalled guest syscall can be identified
         // without flooding the Android log during normal emulation.
-        static std::atomic<u32> svcTraceCount{};
-        const u32 traceIndex{svcTraceCount.fetch_add(1, std::memory_order_relaxed)};
+        static std::atomic<skyline::u32> svcTraceCount{};
+        const skyline::u32 traceIndex{svcTraceCount.fetch_add(1, std::memory_order_relaxed)};
         const bool traceSvc{traceIndex < 256};
         // Keep synchronization SVCs visible after the general trace window closes.
         // A blocked wait appears as an entry without a matching exit.
         const bool traceWaitSvc{svcId == 0x18 || svcId == 0x1C || svcId == 0x1D || svcId == 0x34 || svcId == 0x35};
-        static std::atomic<u32> waitSvcTraceCount{};
-        const u32 waitTraceIndex{traceWaitSvc ? waitSvcTraceCount.fetch_add(1, std::memory_order_relaxed) : 512};
+        static std::atomic<skyline::u32> waitSvcTraceCount{};
+        const skyline::u32 waitTraceIndex{traceWaitSvc ? waitSvcTraceCount.fetch_add(1, std::memory_order_relaxed) : 512};
         const bool logWaitSvc{traceWaitSvc && waitTraceIndex < 512};
         // Keep NPDM-authorized but currently unimplemented SVC candidates visible
         // beyond the generic 256-call trace window. This is diagnostic only: do not
@@ -88,8 +88,8 @@ namespace skyline::nce {
             svcId == 0x24 || svcId == 0x28 || svcId == 0x2F || svcId == 0x36 ||
             svcId == 0x5F
         };
-        static std::atomic<u32> npdmCandidateSvcTraceCount{};
-        const u32 npdmCandidateTraceIndex{traceNpdmCandidateSvc ?
+        static std::atomic<skyline::u32> npdmCandidateSvcTraceCount{};
+        const skyline::u32 npdmCandidateTraceIndex{traceNpdmCandidateSvc ?
             npdmCandidateSvcTraceCount.fetch_add(1, std::memory_order_relaxed) : 512};
         const bool logNpdmCandidateSvc{traceNpdmCandidateSvc && npdmCandidateTraceIndex < 512};
         if (!svc || logNpdmCandidateSvc)
@@ -248,7 +248,7 @@ namespace skyline::nce {
                 cpuContext += fmt::format("\n  Fault Address: 0x{:X}", mctx.fault_address);
             if (mctx.sp)
                 cpuContext += fmt::format("\n  Stack Pointer: 0x{:X}", mctx.sp);
-            for (size_t index{}; index < (sizeof(mcontext_t::regs) / sizeof(u64)); index += 2)
+            for (size_t index{}; index < (sizeof(mcontext_t::regs) / sizeof(skyline::u64)); index += 2)
                 cpuContext += fmt::format("\n  X{:<2}: 0x{:<16X} X{:<2}: 0x{:X}", index, mctx.regs[index], index + 1, mctx.regs[index + 1]);
 
             LOGE("Thread #{} has crashed due to signal: {}\nStack Trace:{}\nCPU Context:{}", state.thread->id, strsignal(signal), trace, cpuContext);
@@ -259,8 +259,8 @@ namespace skyline::nce {
             }
         }
 
-        mctx.pc = reinterpret_cast<u64>(&std::longjmp);
-        mctx.regs[0] = reinterpret_cast<u64>(state.thread->originalCtx);
+        mctx.pc = reinterpret_cast<skyline::u64>(&std::longjmp);
+        mctx.regs[0] = reinterpret_cast<skyline::u64>(state.thread->originalCtx);
         mctx.regs[1] = true;
 
         *tls = nullptr;
@@ -321,12 +321,12 @@ namespace skyline::nce {
         signal::SetHostSignalHandler({SIGSEGV}, nce::NCE::HostSignalHandler);
     }
 
-    constexpr size_t TrampolineSize{18}; // Size of the main SVC trampoline function in u32 units
+    constexpr size_t TrampolineSize{18}; // Size of the main SVC trampoline function in skyline::u32 units
 
     /**
      * @brief Writes a trampoline to the given target address that saves the current context and calls the given function
      */
-    u32 *WriteTrampoline(u32 *code, u64 target) {
+    skyline::u32 *WriteTrampoline(skyline::u32 *code, skyline::u64 target) {
         /* Hook Trampoline */
         /* Store LR in 16B of pre-allocated stack */
         *code++ = 0xF90007FE; // STR LR, [SP, #8]
@@ -371,7 +371,7 @@ namespace skyline::nce {
      * @brief Writes instructions to rescale the host clock to Tegra X1 levels
      * @note Output is on stack with the stack pointer offset 32B from the initial point
      */
-    u32 *WriteRescaleClock(u32 *code) {
+    skyline::u32 *WriteRescaleClock(skyline::u32 *code) {
         /* Reserve 32B of stack */
         /* Save working registers */
         *code++ = 0xD10083FF; // SUB SP, SP, #32
@@ -412,12 +412,12 @@ namespace skyline::nce {
         return code;
     }
 
-    constexpr u32 TpidrEl0{0x5E82};         // ID of TPIDR_EL0 in MRS
-    constexpr u32 TpidrroEl0{0x5E83};       // ID of TPIDRRO_EL0 in MRS
-    constexpr u32 CntfrqEl0{0x5F00};        // ID of CNTFRQ_EL0 in MRS
-    constexpr u32 CntpctEl0{0x5F01};        // ID of CNTPCT_EL0 in MRS
-    constexpr u32 CntvctEl0{0x5F02};        // ID of CNTVCT_EL0 in MRS
-    constexpr u32 TegraX1Freq{19200000};    // The clock frequency of the Tegra X1 (19.2 MHz)
+    constexpr skyline::u32 TpidrEl0{0x5E82};         // ID of TPIDR_EL0 in MRS
+    constexpr skyline::u32 TpidrroEl0{0x5E83};       // ID of TPIDRRO_EL0 in MRS
+    constexpr skyline::u32 CntfrqEl0{0x5F00};        // ID of CNTFRQ_EL0 in MRS
+    constexpr skyline::u32 CntpctEl0{0x5F01};        // ID of CNTPCT_EL0 in MRS
+    constexpr skyline::u32 CntvctEl0{0x5F02};        // ID of CNTVCT_EL0 in MRS
+    constexpr skyline::u32 TegraX1Freq{19200000};    // The clock frequency of the Tegra X1 (19.2 MHz)
 
     NCE::PatchData NCE::GetPatchData(const std::vector<u8> &text) {
         size_t size{guest::SaveCtxSize + guest::LoadCtxSize + TrampolineSize};
@@ -425,8 +425,8 @@ namespace skyline::nce {
 
         bool rescaleClock{util::ClockFrequency != TegraX1Freq};
 
-        auto start{reinterpret_cast<const u32 *>(text.data())}, end{reinterpret_cast<const u32 *>(text.data() + text.size())};
-        for (const u32 *instruction{start}; instruction < end; instruction++) {
+        auto start{reinterpret_cast<const skyline::u32 *>(text.data())}, end{reinterpret_cast<const skyline::u32 *>(text.data() + text.size())};
+        for (const skyline::u32 *instruction{start}; instruction < end; instruction++) {
             auto svc{*reinterpret_cast<const instructions::Svc *>(instruction)};
             auto mrs{*reinterpret_cast<const instructions::Mrs *>(instruction)};
             auto msr{*reinterpret_cast<const instructions::Msr *>(instruction)};
@@ -457,29 +457,29 @@ namespace skyline::nce {
                 offsets.push_back(instructionOffset);
             }
         }
-        return {util::AlignUp(size * sizeof(u32), constant::PageSize), offsets};
+        return {util::AlignUp(size * sizeof(skyline::u32), constant::PageSize), offsets};
     }
 
-    void NCE::PatchCode(std::vector<u8> &text, u32 *patch, size_t patchSize, const std::vector<size_t> &offsets, size_t textOffset) {
-        u32 *start{patch};
-        u32 *end{patch + (patchSize / sizeof(u32))};
+    void NCE::PatchCode(std::vector<u8> &text, skyline::u32 *patch, size_t patchSize, const std::vector<size_t> &offsets, size_t textOffset) {
+        skyline::u32 *start{patch};
+        skyline::u32 *end{patch + (patchSize / sizeof(skyline::u32))};
 
-        std::memcpy(patch, reinterpret_cast<void *>(&guest::SaveCtx), guest::SaveCtxSize * sizeof(u32));
+        std::memcpy(patch, reinterpret_cast<void *>(&guest::SaveCtx), guest::SaveCtxSize * sizeof(skyline::u32));
         patch += guest::SaveCtxSize;
 
-        patch = WriteTrampoline(patch, reinterpret_cast<u64>(&NCE::SvcHandler));
+        patch = WriteTrampoline(patch, reinterpret_cast<skyline::u64>(&NCE::SvcHandler));
 
-        std::memcpy(patch, reinterpret_cast<void *>(&guest::LoadCtx), guest::LoadCtxSize * sizeof(u32));
+        std::memcpy(patch, reinterpret_cast<void *>(&guest::LoadCtx), guest::LoadCtxSize * sizeof(skyline::u32));
         patch += guest::LoadCtxSize;
 
         bool rescaleClock{util::ClockFrequency != TegraX1Freq};
 
         for (auto offset : offsets) {
-            u32 *instruction{reinterpret_cast<u32 *>(text.data()) + offset};
+            skyline::u32 *instruction{reinterpret_cast<skyline::u32 *>(text.data()) + offset};
             auto svc{*reinterpret_cast<instructions::Svc *>(instruction)};
             auto mrs{*reinterpret_cast<instructions::Mrs *>(instruction)};
             auto msr{*reinterpret_cast<instructions::Msr *>(instruction)};
-            auto endOffset{[&] { return static_cast<size_t>(end - patch) + (textOffset / sizeof(u32)); }};
+            auto endOffset{[&] { return static_cast<size_t>(end - patch) + (textOffset / sizeof(skyline::u32)); }};
             auto startOffset{[&] { return static_cast<size_t>(start - patch); }};
 
             if (svc.Verify()) {
@@ -597,23 +597,23 @@ namespace skyline::nce {
             else if (std::holds_alternative<hle::EntryExitHook>(entry.hook))
                 size += 4 + EmitTrampolineSize + 1 + EmitTrampolineSize + 4 + 1;
         }
-        return size * sizeof(u32);
+        return size * sizeof(skyline::u32);
     }
 
-    void NCE::WriteHookSection(span<hle::HookedSymbolEntry> entries, span<u32> hookSection) {
-        u32 *start{hookSection.data()};
-        u32 *end{hookSection.end().base()};
-        u32 *hook{start};
+    void NCE::WriteHookSection(span<hle::HookedSymbolEntry> entries, span<skyline::u32> hookSection) {
+        skyline::u32 *start{hookSection.data()};
+        skyline::u32 *end{hookSection.end().base()};
+        skyline::u32 *hook{start};
 
-        std::memcpy(hook, reinterpret_cast<void *>(&guest::SaveCtx), guest::SaveCtxSize * sizeof(u32));
+        std::memcpy(hook, reinterpret_cast<void *>(&guest::SaveCtx), guest::SaveCtxSize * sizeof(skyline::u32));
         hook += guest::SaveCtxSize;
 
-        hook = WriteTrampoline(hook, reinterpret_cast<u64>(&NCE::HookHandler));
+        hook = WriteTrampoline(hook, reinterpret_cast<skyline::u64>(&NCE::HookHandler));
 
-        std::memcpy(hook, reinterpret_cast<void *>(&guest::LoadCtx), guest::LoadCtxSize * sizeof(u32));
+        std::memcpy(hook, reinterpret_cast<void *>(&guest::LoadCtx), guest::LoadCtxSize * sizeof(skyline::u32));
         hook += guest::LoadCtxSize;
 
-        u64 hookIndex{static_cast<u64>(hookedSymbols.size())};
+        skyline::u64 hookIndex{static_cast<skyline::u64>(hookedSymbols.size())};
         hookedSymbols.reserve(entries.size());
         for (const auto &entry : entries) {
             auto startOffset{[&] { return static_cast<size_t>(start - hook); }};
@@ -638,7 +638,7 @@ namespace skyline::nce {
             }};
 
             Elf64_Addr originalOffset{*entry.offset};
-            *entry.offset = -(endOffset() * sizeof(u32));
+            *entry.offset = -(endOffset() * sizeof(skyline::u32));
 
             if (std::holds_alternative<hle::OverrideHook>(entry.hook)) {
                 /* Override Hook */
@@ -656,7 +656,7 @@ namespace skyline::nce {
                 emitTrampoline(HookId{hookIndex, false});
 
                 /* Function Proxy */
-                *hook++ = instructions::BL(static_cast<i32>(endOffset() + (originalOffset / sizeof(u32)))).raw;
+                *hook++ = instructions::BL(static_cast<i32>(endOffset() + (originalOffset / sizeof(skyline::u32)))).raw;
 
                 /* Exit Hook */
                 emitTrampoline(HookId{hookIndex, true});
