@@ -51,7 +51,7 @@ jobs:
           fi
           echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/strato-release.keystore"
           chmod 600 "$RUNNER_TEMP/strato-release.keystore"
-          alias="$(keytool -list -keystore "$RUNNER_TEMP/strato-release.keystore" -storepass "$KEYSTORE_PASSWORD" 2>/dev/null | sed -n 's/^\\([^,]*\\),.*/\\1/p' | head -n 1)"
+          alias="$(keytool -list -keystore "$RUNNER_TEMP/strato-release.keystore" -storepass "$KEYSTORE_PASSWORD" 2>/dev/null | awk -F, 'NR==1 {print $1}')"
           if [ -z "$alias" ]; then
             echo "ERROR: Could not read a signing alias from the configured keystore." >&2
             exit 1
