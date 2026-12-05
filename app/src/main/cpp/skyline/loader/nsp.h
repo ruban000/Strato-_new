@@ -16,16 +16,19 @@ namespace skyline::loader {
      */
     class NspLoader : public Loader {
       private:
-        std::shared_ptr<vfs::PartitionFileSystem> nsp; //!< A shared pointer to the NSP's PFS0
-        std::shared_ptr<vfs::RomFileSystem> controlRomFs; //!< A shared pointer to the control NCA's RomFS
-        std::optional<vfs::NCA> programNca; //!< The main program NCA within the NSP
-        std::optional<vfs::NCA> controlNca; //!< The main control NCA within the NSP
+        std::shared_ptr<vfs::PartitionFileSystem> nsp;
+        std::shared_ptr<vfs::RomFileSystem> controlRomFs;
+        std::optional<vfs::NCA> programNca;
+        std::optional<vfs::NCA> controlNca;
 
       public:
         NspLoader(const std::shared_ptr<vfs::Backing> &backing, const std::shared_ptr<crypto::KeyStore> &keyStore);
 
-        std::vector<u8> GetIcon(language::ApplicationLanguage language) override;
+        std::shared_ptr<vfs::FileSystem> GetExeFs() const {
+            return programNca ? programNca->exeFs : nullptr;
+        }
 
+        std::vector<u8> GetIcon(language::ApplicationLanguage language) override;
         void *LoadProcessData(const std::shared_ptr<kernel::type::KProcess> &process, const DeviceState &state) override;
     };
 }
