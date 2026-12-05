@@ -171,6 +171,21 @@ namespace skyline::soc::gm20b::engine::maxwell3d {
         u32 origRegisterValue{registers.raw[method]};
         registers.raw[method] = argument;
 
+        // Keep draw-related Maxwell3D registers visible even after the bounded
+        // generic method trace has filled. 0x35F is ZClipRange, not a draw
+        // trigger; the following entries are the actual draw/begin registers.
+        const bool traceDrawRegister =
+            method == 0x35E || method == 0x35F || method == 0x485 ||
+            method == 0x486 || method == 0x586 ||
+            (method >= 0x5F8 && method <= 0x5FE);
+        static u32 gpuTraceDrawRegisterCount{};
+        if (traceDrawRegister && gpuTraceDrawRegisterCount < 512) {
+            LOGI("GPU trace: Maxwell3D targeted register #{} (method: 0x{:03X}, argument: 0x{:08X}, previous: 0x{:08X}, draw active: {}, constant buffer active: {})",
+                 ++gpuTraceDrawRegisterCount, method, argument, origRegisterValue,
+                 static_cast<bool>(batchEnableState.drawActive),
+                 static_cast<bool>(batchEnableState.constantBufferActive));
+        }
+
         if (batchEnableState.raw) {
             if (batchEnableState.constantBufferActive) {
                 switch (method) {
