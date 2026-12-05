@@ -16,6 +16,7 @@
 #include "codec/IHardwareOpusDecoderManager.h"
 #include "fatalsrv/IService.h"
 #include "hid/IHidServer.h"
+#include "hid/IHidSystemServer.h"
 #include "irs/IIrSensorServer.h"
 #include "irs/iirsensor_core.h"
 #include "timesrv/IStaticService.h"
@@ -38,6 +39,7 @@
 #include "lm/ILogService.h"
 #include "ldn/IUserServiceCreator.h"
 #include "account/IAccountServiceForApplication.h"
+#include "account/IAccountPinCodeService.h"
 #include "friends/IServiceCreator.h"
 #include "nfp/IUserManager.h"
 #include "nifm/IStaticService.h"
@@ -48,6 +50,8 @@
 #include "spl/IRandomInterface.h"
 #include "ssl/ISslService.h"
 #include "prepo/IPrepoService.h"
+#include "ngc/INgcService.h"
+#include "stpl/IStplService.h"
 #include "mmnv/IRequest.h"
 #include "bt/IBluetoothUser.h"
 #include "btm/IBtmUser.h"
@@ -100,6 +104,7 @@ namespace skyline::service {
             SERVICE_CASE(audio::IAudioRendererManager, "audren:u")
             SERVICE_CASE(codec::IHardwareOpusDecoderManager, "hwopus")
             SERVICE_CASE(hid::IHidServer, "hid")
+            SERVICE_CASE(hid::IHidSystemServer, "hid:sys")
             SERVICE_CASE(irs::IIrSensorServer, "irs", globalServiceState->sharedIirCore)
             SERVICE_CASE(timesrv::IStaticService, "time:s", globalServiceState->timesrv, timesrv::constant::StaticServiceSystemPermissions) // Both of these would be registered after TimeServiceManager::Setup normally but we call that in the GlobalServiceState constructor so can just list them here directly
             SERVICE_CASE(timesrv::IStaticService, "time:su", globalServiceState->timesrv, timesrv::constant::StaticServiceSystemUpdatePermissions)
@@ -126,6 +131,8 @@ namespace skyline::service {
             SERVICE_CASE(lm::ILogService, "lm")
             SERVICE_CASE(ldn::IUserServiceCreator, "ldn:u")
             SERVICE_CASE(account::IAccountServiceForApplication, "acc:u0")
+            SERVICE_CASE(account::IAccountPinCodeService, "acc:su")
+            SERVICE_CASE(account::IAccountPinCodeService, "acc:u1")
             SERVICE_CASE(friends::IServiceCreator, "friend:u")
             SERVICE_CASE(nfp::IUserManager, "nfp:user")
             SERVICE_CASE(nifm::IStaticService, "nifm:u")
@@ -138,6 +145,9 @@ namespace skyline::service {
             SERVICE_CASE(ssl::ISslService, "ssl")
             SERVICE_CASE(prepo::IPrepoService, "prepo:u")
             SERVICE_CASE(prepo::IPrepoService, "prepo:a")
+            SERVICE_CASE(ngc::INgcService, "ngc:u")
+            SERVICE_CASE(stpl::IUserService, "stpl:u")
+            SERVICE_CASE(stpl::ISystemService, "stpl:sys")
             SERVICE_CASE(mmnv::IRequest, "mm:u")
             SERVICE_CASE(bcat::IServiceCreator, "bcat:u")
             SERVICE_CASE(bt::IBluetoothUser, "bt")

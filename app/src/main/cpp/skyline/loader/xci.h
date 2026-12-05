@@ -119,6 +119,8 @@ namespace skyline::loader {
 
         std::vector<u8> GetIcon(language::ApplicationLanguage language) override;
 
+        std::shared_ptr<vfs::FileSystem> GetExeFs() const { return programNca ? programNca->exeFs : nullptr; }
+
         void *LoadProcessData(const std::shared_ptr<kernel::type::KProcess> &process, const DeviceState &state) override;
     };
 }

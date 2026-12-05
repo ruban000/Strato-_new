@@ -9,6 +9,7 @@
 namespace skyline::service::hid {
     namespace result {
         constexpr Result InvalidNpadId(202, 709);
+        constexpr Result NotImplemented(1, 33);
     }
     
     /**
@@ -232,6 +233,8 @@ namespace skyline::service::hid {
          */
         Result SetPalmaBoostMode(type::KSession &session, ipc::IpcRequest &request, ipc::IpcResponse &response);
 
+        Result UnimplementedCommand(type::KSession &session, ipc::IpcRequest &request, ipc::IpcResponse &response);
+
         SERVICE_DECL(
             SFUNC(0x0, IHidServer, CreateAppletResource),
             SFUNC(0x1, IHidServer, ActivateDebugPad),
@@ -270,7 +273,14 @@ namespace skyline::service::hid {
             SFUNC(0x12C, IHidServer, ActivateConsoleSixAxisSensor),
             SFUNC(0x132, IHidServer, InitializeSevenSixAxisSensor),
             SFUNC(0x136, IHidServer, ResetSevenSixAxisSensorTimestamp),
-            SFUNC(0x20D, IHidServer, SetPalmaBoostMode)
+            SFUNC(0x20D, IHidServer, SetPalmaBoostMode),
+            SFUNC(0x140, IHidServer, UnimplementedCommand),
+            SFUNC(0x141, IHidServer, UnimplementedCommand),
+            SFUNC(0xBC4, IHidServer, UnimplementedCommand),
+            SFUNC(0xBC5, IHidServer, UnimplementedCommand),
+            SFUNC(0xBC6, IHidServer, UnimplementedCommand),
+            SFUNC(0xBC7, IHidServer, UnimplementedCommand),
+            SFUNC(0xC4E, IHidServer, UnimplementedCommand)
         )
     };
 }

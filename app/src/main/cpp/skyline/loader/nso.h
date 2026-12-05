@@ -22,6 +22,8 @@ namespace skyline::loader {
                 bool textHash : 1; //!< .text hash should be checked before loading
                 bool roHash : 1; //!< .rodata hash should be checked before loading
                 bool dataHash : 1; //!< .data hash should be checked before loading
+                bool executeOnlyMemory : 1; //!< .text is execute-only (20.0.0+)
+                bool zbicCompressed : 1; //!< Compressed segments use ZBIC instead of LZ4 (22.0.0+)
             };
             u32 raw;
         };
@@ -75,7 +77,7 @@ namespace skyline::loader {
          * @param compressedSize The compressed size of the segment, 0 if the segment is not compressed
          * @return A buffer containing the data of the requested segment
          */
-        static std::vector<u8> GetSegment(const std::shared_ptr<vfs::Backing> &backing, const NsoSegmentHeader &segment, u32 compressedSize);
+        static std::vector<u8> GetSegment(const std::shared_ptr<vfs::Backing> &backing, const NsoSegmentHeader &segment, u32 compressedSize, bool zbicCompressed);
 
       public:
         NsoLoader(std::shared_ptr<vfs::Backing> backing);

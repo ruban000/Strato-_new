@@ -10,6 +10,16 @@ import android.content.Intent
 import android.content.pm.ShortcutInfo
 import android.content.pm.ShortcutManager
 import android.graphics.drawable.Icon
+import android.widget.Button
+import android.widget.CheckBox
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import androidx.activity.result.contract.ActivityResultContracts
+import com.google.android.material.button.MaterialButton
+import java.io.File
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+import org.stratoemu.strato.loader.ExeFsExporter
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.LayoutInflater
@@ -55,6 +65,8 @@ class AppDialog : BottomSheetDialogFragment() {
      */
     private lateinit var documentPicker : ActivityResultLauncher<Array<String>>
     private lateinit var startForResultExportSave : ActivityResultLauncher<Intent>
+    private lateinit var createExeFsDocument : ActivityResultLauncher<String>
+    private var pendingExeFsZip : File? = null
 
     override fun onCreate(savedInstanceState : Bundle?) {
         super.onCreate(savedInstanceState)
@@ -64,6 +76,22 @@ class AppDialog : BottomSheetDialogFragment() {
             binding.exportSave.isEnabled = isSaveFileOfThisGame
         }
         startForResultExportSave = SaveManagementUtils.registerStartForResultExportSave(requireActivity())
+        createExeFsDocument = registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+            val zip = pendingExeFsZip
+            pendingExeFsZip = null
+            if (uri != null && zip != null) {
+                Thread {
+                    try {
+                        requireContext().contentResolver.openOutputStream(uri)?.use { output -> zip.inputStream().use { input -> input.copyTo(output) } }
+                            ?: throw IllegalStateException("Could not open destination")
+                        zip.delete()
+                        requireActivity().runOnUiThread { Snackbar.make(binding.root, "ExeFS ZIP exported", Snackbar.LENGTH_LONG).show() }
+                    } catch (e: Exception) {
+                        requireActivity().runOnUiThread { Snackbar.make(binding.root, "ExeFS export failed: " + e.message, Snackbar.LENGTH_LONG).show() }
+                    }
+                }.start()
+            } else zip?.delete()
+        }
     }
 
     /**
@@ -139,6 +167,33 @@ class AppDialog : BottomSheetDialogFragment() {
             SaveManagementUtils.importSave(documentPicker)
         }
 
+        val exportExeFsButton = MaterialButton(requireContext()).apply {
+            text = "Export ExeFS"
+            isEnabled = item.loaderResult == LoaderResult.Success && (item.format.name == "NSP" || item.format.name == "XCI")
+        }
+        binding.flexboxSaves.addView(exportExeFsButton, 0)
+        exportExeFsButton.setOnClickListener {
+            exportExeFsButton.isEnabled = false
+            Thread {
+                try {
+                    val keysPath = requireContext().filesDir.canonicalPath + "/keys/"
+                    val names = requireContext().contentResolver.openFileDescriptor(item.uri, "r")!!.use { descriptor ->
+                        ExeFsExporter.listFiles(item.format.format, descriptor.fd, keysPath)
+                    }
+                    requireActivity().runOnUiThread {
+                        exportExeFsButton.isEnabled = true
+                        if (names.isNullOrEmpty()) Snackbar.make(binding.root, "No ExeFS files found. Check the game file and keys.", Snackbar.LENGTH_LONG).show()
+                        else showExeFsSelection(names, keysPath, exportExeFsButton)
+                    }
+                } catch (e: Exception) {
+                    requireActivity().runOnUiThread {
+                        exportExeFsButton.isEnabled = true
+                        Snackbar.make(binding.root, "Could not read ExeFS: " + e.message, Snackbar.LENGTH_LONG).show()
+                    }
+                }
+            }.start()
+        }
+
         binding.exportSave.isEnabled = saveExists
         binding.exportSave.setOnClickListener {
             SaveManagementUtils.exportSave(requireContext(), startForResultExportSave, item.titleId, "${item.title} (v${binding.gameVersion.text}) [${item.titleId}]")
@@ -160,4 +215,54 @@ class AppDialog : BottomSheetDialogFragment() {
             }
         }
     }
+    private fun showExeFsSelection(names: Array<String>, keysPath: String, exportButton: MaterialButton) {
+        val context = requireContext()
+        val container = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; setPadding(24, 8, 24, 0) }
+        val actions = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+        val selectAll = Button(context).apply { text = "Select all" }
+        val deselectAll = Button(context).apply { text = "Deselect all" }
+        actions.addView(selectAll, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        actions.addView(deselectAll, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        container.addView(actions)
+        val list = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        val checks = names.map { name -> CheckBox(context).apply { text = name; isChecked = true }.also { list.addView(it) } }
+        container.addView(ScrollView(context).apply { addView(list) }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 420))
+        selectAll.setOnClickListener { checks.forEach { it.isChecked = true } }
+        deselectAll.setOnClickListener { checks.forEach { it.isChecked = false } }
+        val dialog = AlertDialog.Builder(context).setTitle("Choose ExeFS files").setView(container).setNegativeButton("Cancel", null).setPositiveButton("Export", null).create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val selected = names.filterIndexed { index, _ -> checks[index].isChecked }
+                if (selected.isEmpty()) { Snackbar.make(binding.root, "Select at least one file", Snackbar.LENGTH_SHORT).show(); return@setOnClickListener }
+                dialog.dismiss()
+                exportButton.isEnabled = false
+                Thread {
+                    var extractedDir: File? = null
+                    try {
+                        extractedDir = File(requireContext().cacheDir, "exefs_export_" + System.currentTimeMillis())
+                        val extracted = requireContext().contentResolver.openFileDescriptor(item.uri, "r")!!.use { descriptor ->
+                            ExeFsExporter.extractFiles(item.format.format, descriptor.fd, keysPath, selected.toTypedArray(), extractedDir!!.absolutePath)
+                        }
+                        if (!extracted) throw IllegalStateException("Native extraction failed")
+                        val zip = File(requireContext().cacheDir, item.title.replace(Regex("[^A-Za-z0-9._-]"), "_") + "_ExeFS.zip")
+                        ZipOutputStream(zip.outputStream().buffered()).use { output ->
+                            selected.forEach { name ->
+                                val source = File(extractedDir!!, name)
+                                output.putNextEntry(ZipEntry(name))
+                                source.inputStream().buffered().use { it.copyTo(output) }
+                                output.closeEntry()
+                            }
+                        }
+                        extractedDir!!.deleteRecursively()
+                        requireActivity().runOnUiThread { exportButton.isEnabled = true; pendingExeFsZip = zip; createExeFsDocument.launch(zip.name) }
+                    } catch (e: Exception) {
+                        extractedDir?.deleteRecursively()
+                        requireActivity().runOnUiThread { exportButton.isEnabled = true; Snackbar.make(binding.root, "ExeFS export failed: " + e.message, Snackbar.LENGTH_LONG).show() }
+                    }
+                }.start()
+            }
+        }
+        dialog.show()
+    }
+
 }

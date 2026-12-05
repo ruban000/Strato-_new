@@ -42,6 +42,7 @@ namespace skyline::loader {
         Segment text; //!< The .text segment container
         Segment ro; //!< The .rodata segment container
         Segment data; //!< The .data segment container
+        bool executeOnlyMemory{}; //!< Map .text without read permission when NSO requests EOM
         size_t bssSize; //!< The size of the .bss segment
 
         struct RelativeSegment {

@@ -25,4 +25,28 @@ namespace skyline::service::prepo {
     Result IPrepoService::RequestImmediateTransmission(type::KSession &session, ipc::IpcRequest &request, ipc::IpcResponse &response) {
         return {};
     }
+
+    Result IPrepoService::SaveSystemReportOld(type::KSession &session, ipc::IpcRequest &request, ipc::IpcResponse &response) {
+        [[maybe_unused]] auto titleId{request.Pop<u64>()};
+        return {};
+    }
+
+    Result IPrepoService::SaveSystemReportWithUserOld(type::KSession &session, ipc::IpcRequest &request, ipc::IpcResponse &response) {
+        request.Skip<u128>();
+        [[maybe_unused]] auto titleId{request.Pop<u64>()};
+        return {};
+    }
+
+    Result IPrepoService::SaveSystemReport(type::KSession &session, ipc::IpcRequest &request, ipc::IpcResponse &response) {
+        [[maybe_unused]] auto field0{request.Pop<u64>()};
+        [[maybe_unused]] auto titleId{request.Pop<u64>()};
+        return {};
+    }
+
+    Result IPrepoService::SaveSystemReportWithUser(type::KSession &session, ipc::IpcRequest &request, ipc::IpcResponse &response) {
+        [[maybe_unused]] auto field0{request.Pop<u64>()};
+        request.Skip<u128>();
+        [[maybe_unused]] auto titleId{request.Pop<u64>()};
+        return {};
+    }
 }

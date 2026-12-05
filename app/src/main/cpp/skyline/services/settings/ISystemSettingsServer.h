@@ -6,6 +6,10 @@
 #include <services/serviceman.h>
 
 namespace skyline::service::settings {
+    struct AccountUserSettings {
+        std::array<u8, 0x40> data{};
+    };
+    static_assert(sizeof(AccountUserSettings) == 0x40);
     /**
      * @brief ISystemSettingsServer or set:sys service provides access to system settings
      */
@@ -44,9 +48,16 @@ namespace skyline::service::settings {
          */
         Result GetColorSetId(type::KSession &session, ipc::IpcRequest &request, ipc::IpcResponse &response);
 
+        Result GetHttpAuthConfigs(type::KSession &session, ipc::IpcRequest &request, ipc::IpcResponse &response);
+        Result GetAccountUserSettings(type::KSession &session, ipc::IpcRequest &request, ipc::IpcResponse &response);
+        Result GetDefaultAccountUserSettings(type::KSession &session, ipc::IpcRequest &request, ipc::IpcResponse &response);
+
         SERVICE_DECL(
             SFUNC(0x3, ISystemSettingsServer, GetFirmwareVersion),
-            SFUNC(0x17, ISystemSettingsServer, GetColorSetId)
+            SFUNC(0x17, ISystemSettingsServer, GetColorSetId),
+            SFUNC(0x13B, ISystemSettingsServer, GetHttpAuthConfigs),
+            SFUNC(0x13F, ISystemSettingsServer, GetAccountUserSettings),
+            SFUNC(0x141, ISystemSettingsServer, GetDefaultAccountUserSettings)
         )
     };
 }

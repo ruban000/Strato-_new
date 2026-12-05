@@ -133,4 +133,9 @@ namespace skyline::service::am {
     Result ISelfController::SetRecordVolumeMuted(type::KSession &session, ipc::IpcRequest &request, ipc::IpcResponse &response) {
         return {};
     }
+
+    Result ISelfController::Unknown240(type::KSession &session, ipc::IpcRequest &request, ipc::IpcResponse &response) {
+        [[maybe_unused]] auto input{request.Pop<u32>()};
+        return {};
+    }
 }

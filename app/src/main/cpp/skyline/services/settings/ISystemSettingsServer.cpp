@@ -42,4 +42,21 @@ namespace skyline::service::settings {
         response.Push<u32>(0); // Basic White
         return {};
     }
+
+    Result ISystemSettingsServer::GetHttpAuthConfigs(type::KSession &session, ipc::IpcRequest &request, ipc::IpcResponse &response) {
+        // The emulator has no HTTP authentication profiles configured.
+        response.Push<i32>(0);
+        return {};
+    }
+
+    Result ISystemSettingsServer::GetAccountUserSettings(type::KSession &session, ipc::IpcRequest &request, ipc::IpcResponse &response) {
+        response.Push<u32>(0);
+        request.outputBuf.at(0).as<AccountUserSettings>() = AccountUserSettings{};
+        return {};
+    }
+
+    Result ISystemSettingsServer::GetDefaultAccountUserSettings(type::KSession &session, ipc::IpcRequest &request, ipc::IpcResponse &response) {
+        request.outputBuf.at(0).as<AccountUserSettings>() = AccountUserSettings{};
+        return {};
+    }
 }

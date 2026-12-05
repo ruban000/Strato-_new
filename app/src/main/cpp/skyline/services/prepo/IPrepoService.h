@@ -27,12 +27,21 @@ namespace skyline::service::prepo {
 
         Result RequestImmediateTransmission(type::KSession &session, ipc::IpcRequest &request, ipc::IpcResponse &response);
 
+        Result SaveSystemReportOld(type::KSession &session, ipc::IpcRequest &request, ipc::IpcResponse &response);
+        Result SaveSystemReportWithUserOld(type::KSession &session, ipc::IpcRequest &request, ipc::IpcResponse &response);
+        Result SaveSystemReport(type::KSession &session, ipc::IpcRequest &request, ipc::IpcResponse &response);
+        Result SaveSystemReportWithUser(type::KSession &session, ipc::IpcRequest &request, ipc::IpcResponse &response);
+
         SERVICE_DECL(
             SFUNC(0x2775, IPrepoService, SaveReportWithUserOld),
             SFUNC(0x2777, IPrepoService, SaveReportWithUserOld2),
             SFUNC(0x2778, IPrepoService, SaveReport),
             SFUNC(0x2779, IPrepoService, SaveReportWithUser),
-            SFUNC(0x27D8, IPrepoService, RequestImmediateTransmission)
+            SFUNC(0x27D8, IPrepoService, RequestImmediateTransmission),
+            SFUNC(0x4E84, IPrepoService, SaveSystemReportOld),
+            SFUNC(0x4E85, IPrepoService, SaveSystemReportWithUserOld),
+            SFUNC(0x4E86, IPrepoService, SaveSystemReport),
+            SFUNC(0x4E87, IPrepoService, SaveSystemReportWithUser)
         )
     };
 }

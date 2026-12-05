@@ -2,6 +2,8 @@
 // Copyright © 2020 Skyline Team and Contributors (https://github.com/skyline-emu/)
 
 #include <lz4.h>
+#include <climits>
+#include "zbic.h"
 #include <nce.h>
 #include <kernel/types/KProcess.h>
 #include <boost/regex/v5/regex.hpp>
@@ -15,14 +17,35 @@ namespace skyline::loader {
             throw exception("Invalid NSO magic! 0x{0:X}", magic);
     }
 
-    std::vector<u8> NsoLoader::GetSegment(const std::shared_ptr<vfs::Backing> &backing, const NsoSegmentHeader &segment, u32 compressedSize) {
+    std::vector<u8> NsoLoader::GetSegment(const std::shared_ptr<vfs::Backing> &backing, const NsoSegmentHeader &segment, u32 compressedSize, bool zbicCompressed) {
         std::vector<u8> outputBuffer(segment.decompressedSize);
 
         if (compressedSize) {
+            if (compressedSize > static_cast<u32>(INT_MAX) || segment.decompressedSize > static_cast<u32>(INT_MAX))
+                throw exception("NSO segment exceeds supported decompression size");
+
             std::vector<u8> compressedBuffer(compressedSize);
             backing->Read(compressedBuffer, segment.fileOffset);
 
-            LZ4_decompress_safe(reinterpret_cast<char *>(compressedBuffer.data()), reinterpret_cast<char *>(outputBuffer.data()), static_cast<int>(compressedSize), static_cast<int>(segment.decompressedSize));
+            int decompressedSize{-1};
+            if (zbicCompressed && IsZBIC(compressedBuffer.data(), compressedBuffer.size())) {
+                decompressedSize = DecompressZBIC(
+                    outputBuffer.data(), outputBuffer.size(),
+                    compressedBuffer.data(), compressedBuffer.size()
+                );
+            } else {
+                // Older NSOs use LZ4. Also retain LZ4 fallback for files whose
+                // flag is set but whose segment does not carry the ZBIC frame magic.
+                decompressedSize = LZ4_decompress_safe(
+                    reinterpret_cast<const char *>(compressedBuffer.data()),
+                    reinterpret_cast<char *>(outputBuffer.data()),
+                    static_cast<int>(compressedSize),
+                    static_cast<int>(segment.decompressedSize)
+                );
+            }
+
+            if (decompressedSize < 0 || static_cast<u32>(decompressedSize) != segment.decompressedSize)
+                throw exception("Failed to decompress NSO segment at offset 0x{0:X}", segment.fileOffset);
         } else {
             backing->Read(outputBuffer, segment.fileOffset);
         }
@@ -37,16 +60,17 @@ namespace skyline::loader {
             throw exception("Invalid NSO magic! 0x{0:X}", header.magic);
 
         Executable executable{};
+        executable.executeOnlyMemory = header.flags.executeOnlyMemory;
 
-        executable.text.contents = GetSegment(backing, header.text, header.flags.textCompressed ? header.textCompressedSize : 0);
+        executable.text.contents = GetSegment(backing, header.text, header.flags.textCompressed ? header.textCompressedSize : 0, header.flags.zbicCompressed);
         executable.text.contents.resize(util::AlignUp(executable.text.contents.size(), constant::PageSize));
         executable.text.offset = header.text.memoryOffset;
 
-        executable.ro.contents = GetSegment(backing, header.ro, header.flags.roCompressed ? header.roCompressedSize : 0);
+        executable.ro.contents = GetSegment(backing, header.ro, header.flags.roCompressed ? header.roCompressedSize : 0, header.flags.zbicCompressed);
         executable.ro.contents.resize(util::AlignUp(executable.ro.contents.size(), constant::PageSize));
         executable.ro.offset = header.ro.memoryOffset;
 
-        executable.data.contents = GetSegment(backing, header.data, header.flags.dataCompressed ? header.dataCompressedSize : 0);
+        executable.data.contents = GetSegment(backing, header.data, header.flags.dataCompressed ? header.dataCompressedSize : 0, header.flags.zbicCompressed);
         executable.data.offset = header.data.memoryOffset;
 
         // Data and BSS are aligned together
