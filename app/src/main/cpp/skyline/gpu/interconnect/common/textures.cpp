@@ -277,6 +277,13 @@ namespace skyline::gpu::interconnect {
 
             guest.aspect = guest.format->Aspect(textureHeader.formatWord.swizzleX == TextureImageControl::ImageSwizzle::R);
             guest.swizzle = ConvertTicSwizzleMapping(textureHeader.formatWord, guest.format->swizzleMapping);
+            // Qualcomm proprietary Adreno drivers mis-handle native BGR565 texture sampling.
+            // Match the format emulation used by current Yuzu/Eden Vulkan backends.
+            if (ctx.gpu.traits.mustEmulateBgr565 && guest.format->vkFormat == vk::Format::eB5G6R5UnormPack16) {
+                auto redSwizzle{guest.swizzle.r};
+                guest.swizzle.r = guest.swizzle.b;
+                guest.swizzle.b = redSwizzle;
+            }
 
             constexpr size_t CubeFaceCount{6};
 
