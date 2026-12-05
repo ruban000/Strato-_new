@@ -113,6 +113,12 @@ namespace skyline::soc::gm20b::engine {
         MethodAddress methodAddress{};
         bool carryFlag{}; //!< A flag representing if an arithmetic operation has set the most significant bit
 
+        /** @brief Fetches the next guest-supplied macro parameter with bounds checking. */
+        u32 FetchArgument();
+
+        size_t argumentCount{};
+        size_t argumentIndex{};
+
         /**
          * @brief Steps forward one macro instruction, including delay slots
          * @param delayedOpcode The target opcode to be jumped to after executing the instruction

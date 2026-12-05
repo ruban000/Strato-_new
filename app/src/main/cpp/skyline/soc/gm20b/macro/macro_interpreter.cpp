@@ -9,18 +9,39 @@ namespace skyline::soc::gm20b::engine {
     MacroInterpreter::MacroInterpreter(span<u32> macroCode) : macroCode{macroCode} {}
 
     void MacroInterpreter::Execute(size_t offset, span<u32> args, MacroEngineBase *targetEngine) {
-        // Reset the interpreter state
+        // Reset the interpreter state. Macro parameters are a bounded FIFO;
+        // never read past the arguments supplied by the guest command stream.
+        if (args.empty())
+            throw exception("MME macro at code offset 0x{:X} was invoked without parameters", offset);
+
         engine = targetEngine;
         opcode = reinterpret_cast<Opcode *>(&macroCode[offset]);
         registers = {};
         argument = args.data();
+        argumentCount = args.size();
+        argumentIndex = 0;
         methodAddress.raw = 0;
         carryFlag = false;
 
-        // The first argument is stored in register 1
-        registers[1] = *argument++;
+        // The first argument is stored in register 1.
+        registers[1] = FetchArgument();
 
         while (Step());
+
+        if (argumentIndex != argumentCount) {
+            LOGW("GPU trace: MME macro at code offset 0x{:X} left {} of {} parameters unused",
+                 offset, argumentCount - argumentIndex, argumentCount);
+        }
+    }
+
+    u32 MacroInterpreter::FetchArgument() {
+        if (argumentIndex >= argumentCount) {
+            const size_t codeOffset{static_cast<size_t>(reinterpret_cast<const u32 *>(opcode) - macroCode.data())};
+            throw exception("MME macro parameter underflow at code offset 0x{:X} (requested parameter {}, supplied {})",
+                             codeOffset, argumentIndex, argumentCount);
+        }
+
+        return argument[argumentIndex++];
     }
 
     __attribute__((always_inline)) bool MacroInterpreter::Step(Opcode *delayedOpcode) {
@@ -163,7 +184,7 @@ namespace skyline::soc::gm20b::engine {
     __attribute__((always_inline)) void MacroInterpreter::HandleAssignment(Opcode::AssignmentOperation operation, u8 reg, u32 result) {
         switch (operation) {
             case Opcode::AssignmentOperation::IgnoreAndFetch:
-                WriteRegister(reg, *argument++);
+                WriteRegister(reg, FetchArgument());
                 break;
             case Opcode::AssignmentOperation::Move:
                 WriteRegister(reg, result);
@@ -173,7 +194,7 @@ namespace skyline::soc::gm20b::engine {
                 methodAddress.raw = result;
                 break;
             case Opcode::AssignmentOperation::FetchAndSend:
-                WriteRegister(reg, *argument++);
+                WriteRegister(reg, FetchArgument());
                 Send(result);
                 break;
             case Opcode::AssignmentOperation::MoveAndSend:
@@ -181,13 +202,13 @@ namespace skyline::soc::gm20b::engine {
                 Send(result);
                 break;
             case Opcode::AssignmentOperation::FetchAndSetMethod:
-                WriteRegister(reg, *argument++);
+                WriteRegister(reg, FetchArgument());
                 methodAddress.raw = result;
                 break;
             case Opcode::AssignmentOperation::MoveAndSetMethodThenFetchAndSend:
                 WriteRegister(reg, result);
                 methodAddress.raw = result;
-                Send(*argument++);
+                Send(FetchArgument());
                 break;
             case Opcode::AssignmentOperation::MoveAndSetMethodThenSendHigh:
                 WriteRegister(reg, result);
