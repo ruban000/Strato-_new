@@ -4,7 +4,7 @@ name: Android Build
 on:
   workflow_dispatch:
   push:
-    branches: [master]
+    branches: [master, diagnostics/guest-wait-gpfifo-trace]
   pull_request:
     branches: [master]
 
