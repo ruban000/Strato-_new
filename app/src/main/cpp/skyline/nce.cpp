@@ -38,6 +38,23 @@ namespace skyline::nce {
         static std::atomic<u32> waitSvcTraceCount{};
         const u32 waitTraceIndex{traceWaitSvc ? waitSvcTraceCount.fetch_add(1, std::memory_order_relaxed) : 512};
         const bool logWaitSvc{traceWaitSvc && waitTraceIndex < 512};
+        // Keep NPDM-authorized but currently unimplemented SVC candidates visible
+        // beyond the generic 256-call trace window. This is diagnostic only: do not
+        // silently emulate kernel operations until their semantics are verified.
+        const bool traceNpdmCandidateSvc{
+            svcId == 0x11 || svcId == 0x20 || svcId == 0x22 || svcId == 0x23 ||
+            svcId == 0x24 || svcId == 0x28 || svcId == 0x2F || svcId == 0x36 ||
+            svcId == 0x5F
+        };
+        static std::atomic<u32> npdmCandidateSvcTraceCount{};
+        const u32 npdmCandidateTraceIndex{traceNpdmCandidateSvc ?
+            npdmCandidateSvcTraceCount.fetch_add(1, std::memory_order_relaxed) : 512};
+        const bool logNpdmCandidateSvc{traceNpdmCandidateSvc && npdmCandidateTraceIndex < 512};
+        if (!svc || logNpdmCandidateSvc)
+            LOGI("NPDM SVC compatibility trace: enter #{} thread={} id=0x{:X} name={} implemented={} x0=0x{:X} x1=0x{:X} x2=0x{:X} x3=0x{:X}",
+                 logNpdmCandidateSvc ? npdmCandidateTraceIndex + 1 : 0, state.thread->id, svcId,
+                 svc ? svc.name : "unimplemented", static_cast<bool>(svc),
+                 ctx->gpr.regs[0], ctx->gpr.regs[1], ctx->gpr.regs[2], ctx->gpr.regs[3]);
         if (traceSvc)
             LOGI("Guest SVC trace: enter #{} thread={} id=0x{:X} name={} x0=0x{:X} x1=0x{:X} x2=0x{:X} x3=0x{:X}",
                  traceIndex + 1, state.thread->id, svcId, svc ? svc.name : "unimplemented",
