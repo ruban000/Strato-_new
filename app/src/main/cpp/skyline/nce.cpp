@@ -32,21 +32,20 @@ namespace skyline::nce {
         static std::atomic<u32> svcTraceCount{};
         const u32 traceIndex{svcTraceCount.fetch_add(1, std::memory_order_relaxed)};
         const bool traceSvc{traceIndex < 256};
-        const bool traceWaitSvc{svc && (
-            std::strcmp(svc.name, "WaitSynchronization") == 0 ||
-            std::strcmp(svc.name, "WaitProcessWideKeyAtomic") == 0 ||
-            std::strcmp(svc.name, "WaitForAddress") == 0 ||
-            std::strcmp(svc.name, "SignalProcessWideKey") == 0 ||
-            std::strcmp(svc.name, "SignalToAddress") == 0
-        )};
+        // Keep synchronization SVCs visible after the general trace window closes.
+        // A blocked wait appears as an entry without a matching exit.
+        const bool traceWaitSvc{svcId == 0x18 || svcId == 0x1C || svcId == 0x1D || svcId == 0x34 || svcId == 0x35};
         static std::atomic<u32> waitSvcTraceCount{};
         const u32 waitTraceIndex{traceWaitSvc ? waitSvcTraceCount.fetch_add(1, std::memory_order_relaxed) : 512};
         const bool logWaitSvc{traceWaitSvc && waitTraceIndex < 512};
-        if (traceSvc || logWaitSvc)
-            LOGI("Guest SVC trace: enter #{} thread={} id=0x{:X} name={} x0=0x{:X} x1=0x{:X} x2=0x{:X} x3=0x{:X}{}",
+        if (traceSvc)
+            LOGI("Guest SVC trace: enter #{} thread={} id=0x{:X} name={} x0=0x{:X} x1=0x{:X} x2=0x{:X} x3=0x{:X}",
                  traceIndex + 1, state.thread->id, svcId, svc ? svc.name : "unimplemented",
-                 ctx->gpr.regs[0], ctx->gpr.regs[1], ctx->gpr.regs[2], ctx->gpr.regs[3],
-                 logWaitSvc ? fmt::format(" wait-trace #{}", waitTraceIndex + 1) : "");
+                 ctx->gpr.regs[0], ctx->gpr.regs[1], ctx->gpr.regs[2], ctx->gpr.regs[3]);
+        if (logWaitSvc)
+            LOGI("Guest wait SVC trace: enter #{} thread={} id=0x{:X} name={} x0=0x{:X} x1=0x{:X} x2=0x{:X} x3=0x{:X}",
+                 waitTraceIndex + 1, state.thread->id, svcId, svc ? svc.name : "unimplemented",
+                 ctx->gpr.regs[0], ctx->gpr.regs[1], ctx->gpr.regs[2], ctx->gpr.regs[3]);
         try {
             if (svc) [[likely]] {
                 TRACE_EVENT("kernel", perfetto::StaticString{svc.name});
@@ -62,10 +61,12 @@ namespace skyline::nce {
                 state.scheduler->WaitSchedule();
             }
 
-            if (traceSvc || logWaitSvc)
-                LOGI("Guest SVC trace: exit #{} thread={} id=0x{:X} name={} result=0x{:X}{}",
-                     traceIndex + 1, state.thread->id, svcId, svc.name, ctx->gpr.regs[0],
-                     logWaitSvc ? fmt::format(" wait-trace #{}", waitTraceIndex + 1) : "");
+            if (traceSvc)
+                LOGI("Guest SVC trace: exit #{} thread={} id=0x{:X} name={} result=0x{:X}",
+                     traceIndex + 1, state.thread->id, svcId, svc.name, ctx->gpr.regs[0]);
+            if (logWaitSvc)
+                LOGI("Guest wait SVC trace: exit #{} thread={} id=0x{:X} name={} result=0x{:X}",
+                     waitTraceIndex + 1, state.thread->id, svcId, svc.name, ctx->gpr.regs[0]);
         } catch (const signal::SignalException &e) {
             if (e.signal != SIGINT) {
                 LOGENF("{} (SVC: {})\nStack Trace:{}", e.what(), svc.name, state.loader->GetStackTrace(e.frames));
