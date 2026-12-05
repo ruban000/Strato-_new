@@ -107,6 +107,26 @@ namespace skyline::soc::gm20b {
 
         auto &hleEntry{macroHleFunctions[position]};
 
+        // Dump the guest MME program once per macro-code generation. This lets
+        // us compare the actual instructions installed by the game with Eden/Yuzu
+        // when a macro completes but does not emit expected Maxwell3D methods.
+        static std::array<bool, 0x80> loggedMacroCode{};
+        if (!loggedMacroCode[position]) {
+            size_t endOffset{macroCode.size()};
+            for (size_t candidate : macroPositions) {
+                if (candidate > offset && candidate < endOffset)
+                    endOffset = candidate;
+            }
+            const size_t wordCount{std::min<size_t>(endOffset - offset, 64)};
+            LOGI("GPU trace: MME macro code index {} offset 0x{:X}, dumping {} words",
+                 position, offset, wordCount);
+            for (size_t i{}; i < wordCount; i++) {
+                LOGI("GPU trace: MME macro code index {} word +0x{:02X}: 0x{:08X}",
+                     position, i, macroCode[offset + i]);
+            }
+            loggedMacroCode[position] = true;
+        }
+
         if (!hleEntry.valid) {
             hleEntry.function = macro_hle::LookupFunction(span(macroCode).subspan(offset));
             hleEntry.valid = true;
