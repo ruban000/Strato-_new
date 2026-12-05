@@ -93,7 +93,7 @@ jobs:
           fi
           echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/strato-release.keystore"
           chmod 600 "$RUNNER_TEMP/strato-release.keystore"
-          alias="$(keytool -list -keystore "$RUNNER_TEMP/strato-release.keystore" -storepass "$KEYSTORE_PASSWORD" 2>/dev/null | awk -F, 'NR==1 {print $1}')"
+          alias="$(keytool -list -v -keystore "$RUNNER_TEMP/strato-release.keystore" -storepass "$KEYSTORE_PASSWORD" 2>/dev/null | awk -F': ' '/^Alias name: / {print $2; exit}')"
           if [ -z "$alias" ]; then
             echo "Could not read a key alias from the supplied keystore." >&2
             exit 1
